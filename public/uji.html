@@ -21,6 +21,10 @@
 <h1>Telepon Si Kancil</h1>
 <p>Kamu jadi Pak Buaya. Kancil akan berusaha menipumu supaya dilepas.<br>Jangan tertipu, ya.</p>
 <p id="status">Menyiapkan/Membangunkan Kancil...</p>
+<div>
+  <button id="lang-id" type="button">Indonesia</button>
+  <button id="lang-en" type="button">English</button>
+</div>
 <button id="panggil" disabled>Panggil Kancil</button>
 <button id="putus">Putuskan</button>
 <button id="coba-lagi" style="display:none">Coba Lagi</button>
@@ -82,7 +86,15 @@
       device = new Twilio.Device(token, { codecPreferences: ['opus', 'pcmu'] });
       device.on('error', (e) => setStatus('Ada kendala: ' + e.message));
       await device.register();
-      const wantEn = new URLSearchParams(location.search).get('lang') === 'en';
+      let wantEn = new URLSearchParams(location.search).get('lang') === 'en';
+    const markLang = () => {
+      document.getElementById('lang-id').style.outline = wantEn ? '' : '3px solid #2e7d32';
+      document.getElementById('lang-en').style.outline = wantEn ? '3px solid #2e7d32' : '';
+      document.getElementById('panggil').textContent = wantEn ? 'Call Kancil' : 'Panggil Kancil';
+    };
+    document.getElementById('lang-id').onclick = () => { wantEn = false; markLang(); };
+    document.getElementById('lang-en').onclick = () => { wantEn = true; markLang(); };
+    markLang();
       call = await device.connect({ params: { lang: wantEn ? 'en' : 'id' } });
       call.on('accept', () => {
         setStatus('Tersambung. Dengarkan Kancil, lalu bicara sebagai Pak Buaya.');
