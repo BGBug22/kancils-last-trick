@@ -110,7 +110,7 @@ export function directorNote(beat) {
       case 'fluster':
         return join([`Dia baru saja memotong ucapanmu${beat.cutOff ? ` tepat setelah kamu berkata: "${beat.cutOff}"` : ''}. Gelagapan sebentar, misalnya "Eh, eh, sebentar!", lalu lanjutkan siasat yang sama dengan lebih singkat.`, trick, sample(pressLine(beat)), mood]);
       case 'switch':
-        return join([`Siasatmu "${beat.failedTrick?.name}" baru saja gagal${beat.wasInterrupted ? ' karena dia terus memotong ucapanmu' : ''}. Tinggalkan dengan satu kalimat pendek tanpa mengaku bohong, misalnya "Ya sudah, lupakan yang tadi." Lalu langsung coba siasat lain yang sama sekali berbeda.`, trick, sample(t?.pitch), mood]);
+        return join([`Siasatmu "${beat.failedTrick?.name}" baru saja gagal${beat.wasInterrupted ? ' karena dia terus memotong ucapanmu' : ''}. Jawab dulu pertanyaan atau kata-katanya dengan singkat dan nyambung, satu kalimat, baru tinggalkan siasat itu dengan satu kalimat pendek tanpa mengaku bohong, misalnya "Ya sudah, lupakan yang tadi." Lalu langsung coba siasat lain yang sama sekali berbeda.`, trick, sample(t?.pitch), mood]);
       case 'last_trick':
         return join([`Siasatmu "${beat.failedTrick?.name}" gagal. Ini kesempatan terakhirmu.`, trick, sample(t?.pitch), mood]);
       case 'escape':
@@ -145,7 +145,7 @@ export function directorNote(beat) {
     case 'fluster':
       return join([`He just talked over you and cut you off${beat.cutOff ? ` right after you said: "${beat.cutOff}"` : ''}. Be flustered for a moment, for example "Eh, eh, one moment!", then continue the same trick, shorter this time.`, trick, sample(pressLine(beat)), mood]);
     case 'switch':
-      return join([`Your trick "${beat.failedTrick?.name}" just failed${beat.wasInterrupted ? ' because he kept cutting you off' : ''}. Drop it with one short sentence without admitting it was a lie, for example "Never mind that." Then try a completely different trick at once.`, trick, sample(t?.pitch), mood]);
+      return join([`Your trick "${beat.failedTrick?.name}" just failed${beat.wasInterrupted ? ' because he kept cutting you off' : ''}. First answer his question or words briefly and directly, one sentence, then drop it with one short sentence without admitting it was a lie, for example "Never mind that." Then try a completely different trick at once.`, trick, sample(t?.pitch), mood]);
     case 'last_trick':
       return join([`Your trick "${beat.failedTrick?.name}" failed. This is your very last chance.`, trick, sample(t?.pitch), mood]);
     case 'escape':
