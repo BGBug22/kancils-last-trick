@@ -9,7 +9,7 @@ import { detectLang, normalizeLang } from './intent.js';
 
 const DEFAULTS = {
   defaultLang: 'en',
-  maxSentencesPerTurn: 8,
+  maxSentencesPerTurn: 3,
   // Time we wait after the final line before sending "end", so the goodbye is not cut off.
   // How Conversation Relay treats "end" while speech is still playing is NOT verified yet (stage 3).
   endDelayMsPerChar: 70,
