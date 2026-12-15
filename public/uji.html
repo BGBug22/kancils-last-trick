@@ -82,7 +82,8 @@
       device = new Twilio.Device(token, { codecPreferences: ['opus', 'pcmu'] });
       device.on('error', (e) => setStatus('Ada kendala: ' + e.message));
       await device.register();
-      call = await device.connect({ params: { lang: 'id' } });
+      const wantEn = new URLSearchParams(location.search).get('lang') === 'en';
+      call = await device.connect({ params: { lang: wantEn ? 'en' : 'id' } });
       call.on('accept', () => {
         setStatus('Tersambung. Dengarkan Kancil, lalu bicara sebagai Pak Buaya.');
         btnPutus.style.display = 'inline-block';

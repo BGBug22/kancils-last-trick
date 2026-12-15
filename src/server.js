@@ -133,11 +133,14 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         const wsBase = publicUrl(req, '').replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
         const wsUrl = `${wsBase}/ws${g.wsToken ? `/${g.wsToken}` : ''}`;
         res.writeHead(200, { 'Content-Type': 'text/xml' });
+        const wantEn = String(params.lang ?? '').toLowerCase().startsWith('en');
         res.end(conversationRelayTwiml({
           wsUrl,
-          lang: g.lang,
-          voice: g.voice || undefined,
-          customParameters: { lang: g.lang.startsWith('id') ? 'id' : 'en' },
+          lang: wantEn ? 'en-US' : g.lang,
+          // English judges get Twilio's default ElevenLabs voice; Indonesian
+          // callers keep Kira. Voice is fixed at TwiML time per call.
+          voice: wantEn ? 'UgBBYS2sOqTuMpoF3BR0-v4-0.35_0.8' : (g.voice || undefined),
+          customParameters: { lang: wantEn ? 'en' : (g.lang.startsWith('id') ? 'id' : 'en') },
         }));
         return;
       }
