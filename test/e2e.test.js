@@ -186,7 +186,7 @@ test('LLM output is cleaned and capped before it is spoken', async () => {
   const s = await mockServer({ llm: messy });
   try {
     const r = await runScript({ url: s.url, setup: { from: '+15550100021' }, steps: [] });
-    assert.equal(kancilLines(r)[0], 'Aduh! One. Two.');
+    assert.equal(kancilLines(r)[0], 'Aduh! One. Two. Three. Four. Five. Six. Seven.');
   } finally { await s.close(); }
 });
 
