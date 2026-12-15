@@ -50,7 +50,7 @@ export function configFromEnv(env = process.env) {
     // (checked 15 Des 2026); override with TWILIO_VOICE_ID.
     // -v4 model with lower stability (0.35) for a more expressive, less
     // stiff delivery; format per Twilio voice-configuration docs.
-    voice: env.TWILIO_VOICE_ID ?? '1k39YpzqXZn52BgyLyGO-v4-0.35_0.8',
+    voice: env.TWILIO_VOICE_ID ?? 'id-ID-Chirp3-HD-Puck',
     lang: env.CALL_LANG ?? 'id-ID',
     killSwitch: env.KILL_SWITCH === '1',
     requireGuards: env.REQUIRE_GUARDS === '1',
