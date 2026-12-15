@@ -1,0 +1,151 @@
+# Kancil's Last Trick
+
+A voice-first NPC for [Twilio Conversation Relay](https://www.twilio.com/docs/voice/conversationrelay).
+
+You are **Pak Buaya**, the crocodile. You have just caught **Kancil**, the mouse-deer trickster of
+Indonesian folklore, by the leg. He has a few minutes and a handful of tricks to talk his way out of
+your jaws. Fall for one and he escapes. Refuse them all and you win. Call again and he remembers you,
+and he will not try the tricks that already failed on you.
+
+**Status: stage 1 of the project. Only the NPC brain exists and it has only been tested over text.**
+No phone call has been made, no Twilio account has been used. See [Honest limits](#honest-limits).
+
+## What is in here
+
+| Part | File | Notes |
+| --- | --- | --- |
+| Conversation Relay WebSocket server | `src/server.js`, `src/session.js`, `src/protocol.js` | Message shapes follow the Twilio docs exactly (see below). |
+| Deterministic game engine | `src/game.js`, `src/tricks.js`, `src/intent.js` | No LLM involved in the rules. Same input, same story. |
+| Caller memory | `src/memory.js` | JSON file. Phone numbers are stored as HMAC-SHA256 hashes with a local secret salt, never in plain text. |
+| LLM adapter (Groq, OpenAI-compatible) | `src/llm/groq.js`, `src/llm/credential.js` | Streaming. The key is never in a file, argument or log. |
+| Mock LLM | `src/llm/mock.js` | Speaks the scripted lines. Used by the tests, needs no network. |
+| Persona and prompts | `src/persona.js` | English and Indonesian. |
+| Speech clean-up | `src/speech.js` | Strips markdown, emoji and stage directions, splits the stream into sentences. |
+| Text simulator (fake Twilio) | `sim/simulator.js`, `sim/scripts/*.json` | Sends `setup`, `prompt`, `interrupt`, `dtmf` like Conversation Relay would. |
+| Tests | `test/*.test.js` | `node:test`, no network. |
+| Labelled utterances | `corpus/` | Intent corpora and the frozen old classifier used for before/after numbers. |
+
+The only runtime dependency is [`ws`](https://github.com/websockets/ws).
+
+## How the game works
+
+- A call has at most **4 rounds**: 3 ordinary tricks and 1 desperate "last trick", and a **3 minute** time limit.
+- Each caller turn is classified by a small keyword classifier as *fall*, *resist* or *neutral*
+  (keypad: `1` = go along, `2` = refuse). A refusal always wins over a stray "okay".
+- *Neutral* answers make Kancil press the same trick, up to 2 times (the second press pushes harder), then he gives up on it.
+- A silent caller is not an answer: an empty transcript, or about 25 seconds of dead air, makes Kancil check
+  the crocodile is still there and repeat his plea, at most twice in a row, without advancing the story.
+- Kancil has a **confidence** score that sets his mood: `smug`, `nervous` or `panicked`.
+  Interrupting him (barge-in) costs him 25 points. Interrupt the same trick twice and he drops it.
+- Endings: `kancil_escaped`, `crocodile_wins`, `time_up` (plus `hung_up` in memory).
+- Memory per caller: number of calls, wins and losses, tricks that failed, tricks that worked.
+  A trick that failed on a caller is not used on that caller again unless the whole repertoire is exhausted.
+  Kancil starts less confident against a caller who has beaten him before.
+
+The LLM only *performs* the beat the engine decided. If the LLM is slow, empty or down,
+the scripted line for that beat is spoken instead, so the call never goes silent.
+
+## Two languages
+
+Every call runs in English (`en`) or Indonesian (`id`). Persona, tricks and all scripted lines exist in both.
+
+1. `customParameters.lang` (or `language`) in the `setup` message decides, for example `id`, `id-ID`, `en-US`.
+2. Without it, the server guesses **once** from the first thing the caller says (marker words first,
+   then the `lang` field of the `prompt` message), and stays in that language.
+
+## Run it
+
+Requires Node.js 22 or newer.
+
+```sh
+npm install
+npm test                 # all tests, mock LLM, no network
+
+npm run start:mock       # server on ws://127.0.0.1:8080/ws with the scripted mock LLM
+npm run sim              # in another terminal: type as the crocodile
+                         #   /i  interrupt Kancil    /d 1  press a key    /q  hang up
+npm run sim -- --lang id --script sim/scripts/fall-id.json
+```
+
+With the real LLM:
+
+```sh
+npm start                                   # Groq, model openai/gpt-oss-20b
+GROQ_MODEL=qwen/qwen3.8-27b npm start       # another model
+node scripts/transcript.js sim/scripts/resist-en.json en    # one scripted call, transcript + timings
+node scripts/measure-groq.js openai/gpt-oss-20b 5 '{"reasoning_effort":"low","max_tokens":400}' en
+```
+
+Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_LANG` (`en`),
+`LLM_MODE=mock`, `GROQ_MODEL`.
+
+### The Groq key
+
+`src/llm/credential.js` asks the local credential broker for a short-lived stand-in token on each
+request, so the real key never enters this process. On another machine it falls back to the
+`GROQ_API_KEY` environment variable. Nothing in this repository contains a key, and
+`test/secrets.test.js` fails the test run if one ever appears.
+
+## Protocol notes
+
+Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messages> (page dated 2026-11-18).
+
+- Handled inbound: `setup`, `prompt` (only acted on when `last` is true), `interrupt`
+  (`utteranceUntilInterrupt`, `durationUntilInterruptMs`), `dtmf`, `error`. `info` is accepted and ignored.
+- Sent outbound: `text` (`token`, `last`, optional `lang`) and `end` (`handoffData` as a JSON string). Nothing else.
+- One `text` message per sentence, the final sentence of a reply has `last: true`.
+- `test/protocol.test.js` checks the parser against the sample payloads in the docs and checks that
+  outbound messages carry no undocumented fields.
+
+## Measured so far
+
+All numbers are from this development machine on 2026-12-12, text only, Groq free tier.
+
+- `npm test`: 91 tests, 91 pass, 0 fail (2026-12-13).
+- Caller-intent classifier (`node scripts/intent-accuracy.js`, 2026-12-13). "Before" is the first keyword classifier,
+  kept frozen in `corpus/`. Wrong decisions are the misses that would wrongly end or advance the story.
+  - Development corpus (written alongside the rules): Indonesian 46/74 → 74/74, English 34/50 → 50/50.
+  - Two corpora written by workers who never saw the code, scored once before any fix against them:
+    Indonesian 36/60 → 47/60 and 43/60 → 55/60; English 26/40 → 34/40 and 29/40 → 30/40.
+    Wrong decisions on those first scorings: Indonesian 31 → 9, English 15 → 4.
+  - After fixing against them too (so no longer independent): Indonesian 117/120, English 77/80, 1 wrong decision in 200.
+  - All utterances are model-written text, not real callers and not real speech-to-text output.
+- New transcripts with the real LLM: `transcripts/groq-fall-id-v2.txt` (Kancil escapes),
+  `transcripts/groq-resist-id-v2.txt` and `transcripts/groq-resist-en-v3.txt` (the crocodile wins; in the English
+  one every reply names Pak Buaya once and the panicked replies stay complete sentences with a clear ask).
+  `transcripts/groq-resist-id-v3.txt` shows Groq answering HTTP 429 mid-call and the scripted lines taking over.
+- Groq `openai/gpt-oss-20b` with `reasoning_effort: low`, `max_tokens: 400`, 16 streamed replies
+  (7 stand-alone opening lines, 9 inside two scripted calls): time to first token
+  **min 697 ms, median 812 ms, mean 859 ms, max 1098 ms**; full reply min 778 ms, median 893 ms, max 1173 ms.
+  Raw data: `transcripts/latency-gpt-oss-20b.jsonl`, `transcripts/groq-resist-en.txt`, `transcripts/groq-fall-id.txt`.
+- With default settings `openai/gpt-oss-20b` and `openai/gpt-oss-120b` returned an **empty** reply
+  (one call each); they need `reasoning_effort: low`. `qwen/qwen3.8-27b` answered with defaults (one call, first token 744 ms).
+
+## Honest limits
+
+Not done and not tested yet:
+
+- **No real phone call.** Nothing here has been connected to Twilio. There is no TwiML, phone number or hosting.
+- **No `X-Twilio-Signature` validation.** The docs require it. It must be added before the server is exposed.
+- **Speech latency is unknown.** The numbers above are LLM only. Speech-to-text, text-to-speech and the phone network add to it.
+- **Indonesian voice quality is unknown.** The Twilio docs list `id-ID` in the default voice table
+  (ElevenLabs for speech, Deepgram `nova-3-general` for transcription), but it has not been heard or tested.
+- **Indonesian wording has only been read, never heard.** After the 2026-12-13 rewrite the 15 new real replies use "aku" only
+  and state the tree-root trick clearly, but the model still copies the example line closely and sometimes strings a long
+  sentence together with commas.
+- **Indonesian panic with the real LLM was not re-proven** after the 2026-12-13 detail pass: Groq answered
+  HTTP 429 before the panicked replies, so those were scripted lines. The English panicked replies were re-proven
+  in `transcripts/groq-resist-en-v3.txt` (read, not heard).
+- **Silence handling is a design guess.** The 25 second idle nudge and empty-transcript handling have not been
+  verified against Conversation Relay, which may report silence differently.
+- **`end` timing.** The server waits about 70 ms per character of the last line before sending `end`. How Conversation Relay
+  treats `end` while speech is still playing has not been verified.
+- **`lang` on text tokens** is off by default (`emitLang`). Untested against Twilio.
+- **Withheld caller ID.** Which value Twilio sends in `from` for a hidden number has not been verified; such callers simply get no memory.
+- **Intent detection is keyword based** and will misread sarcasm, long sentences and unusual wording.
+- **Memory is one JSON file** written synchronously. Fine for a demo, not for many simultaneous calls.
+- **Groq free-tier limits** were not reached in testing and are not handled beyond "stop calling and use scripted lines" after an HTTP 429.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

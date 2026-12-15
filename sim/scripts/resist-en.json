@@ -1,0 +1,8 @@
+[
+  { "say": "Nice try, Kancil. I am not falling for that." },
+  { "say": "Hmm, tell me more about it." },
+  { "interruptAfter": 1 },
+  { "say": "Stop. No. You are lying again." },
+  { "say": "No. I will eat you now." },
+  { "say": "Never. No more tricks." }
+]

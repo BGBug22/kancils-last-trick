@@ -1,0 +1,18 @@
+{
+  "name": "kancils-last-trick",
+  "version": "0.1.0",
+  "description": "A voice-first NPC for Twilio Conversation Relay: you are the crocodile, Kancil the mouse-deer tries to talk his way out of your jaws.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.js",
+    "start:mock": "LLM_MODE=mock node src/server.js",
+    "sim": "node sim/simulator.js",
+    "test": "node --test",
+    "measure": "node scripts/measure-groq.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,253 @@
+// HTTP + WebSocket server for "Kancil's Last Trick".
+// - WS /ws/<WS_TOKEN>          Conversation Relay socket (secret path token)
+// - POST /twiml                 TwiML webhook, X-Twilio-Signature validated
+// - GET /uji/<WS_TOKEN>         browser test-call page (Voice SDK)
+// - GET /uji/<WS_TOKEN>/voice-token  short-lived Voice SDK access token
+// - GET /health
+//
+// Guards (Stage 2 step A): signature validation, secret path token, at most
+// 1 concurrent call, 5-minute hard cap per call, per-caller hourly limit,
+// kill switch. With REQUIRE_GUARDS=1 the server refuses to start unless
+// WS_TOKEN and TWILIO_AUTH_TOKEN are set, so a public deploy cannot
+// accidentally run unguarded. Local dev without tokens keeps plain /ws.
+
+import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { WebSocketServer } from 'ws';
+import { parseInbound } from './protocol.js';
+import { CallSession } from './session.js';
+import { CallerMemory } from './memory.js';
+import { MockLLM } from './llm/mock.js';
+import { GroqLLM } from './llm/groq.js';
+import { validateTwilioSignature, tokenMatches, CallLimiter } from './security.js';
+import { conversationRelayTwiml, refusalTwiml } from './twiml.js';
+import { mintVoiceToken } from './voice-token.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const MAX_CALL_MS = 5 * 60_000;
+
+export function makeLLM(env = process.env) {
+  if ((env.LLM_MODE ?? 'groq') === 'mock') return new MockLLM();
+  const model = env.GROQ_MODEL ?? 'openai/gpt-oss-20b';
+  // gpt-oss models spend tokens on hidden reasoning; without these settings the visible reply came back empty.
+  const extraBody = model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low', max_tokens: 400 } : {};
+  return new GroqLLM({ model, extraBody });
+}
+
+/** Guard + Twilio configuration from the environment. Secrets stay in env only. */
+export function configFromEnv(env = process.env) {
+  return {
+    wsToken: env.WS_TOKEN ?? '',
+    authToken: env.TWILIO_AUTH_TOKEN ?? '',
+    accountSid: env.TWILIO_ACCOUNT_SID ?? '',
+    apiKeySid: env.TWILIO_API_KEY_SID ?? '',
+    apiKeySecret: env.TWILIO_API_KEY_SECRET ?? '',
+    twimlAppSid: env.TWILIO_TWIML_APP_SID ?? '',
+    publicBaseUrl: (env.PUBLIC_BASE_URL ?? '').replace(/\/$/, ''),
+    // Default id-ID ElevenLabs voice from Twilio's official voice table
+    // (checked 15 Des 2026); override with TWILIO_VOICE_ID.
+    voice: env.TWILIO_VOICE_ID ?? '1k39YpzqXZn52BgyLyGO',
+    lang: env.CALL_LANG ?? 'id-ID',
+    killSwitch: env.KILL_SWITCH === '1',
+    requireGuards: env.REQUIRE_GUARDS === '1',
+    maxCallMs: Number(env.MAX_CALL_MS ?? MAX_CALL_MS),
+    maxPerCallerPerHour: Number(env.MAX_CALLS_PER_HOUR ?? 6),
+  };
+}
+
+const readBody = (req) => new Promise((resolve, reject) => {
+  const chunks = [];
+  let size = 0;
+  req.on('data', (c) => { size += c.length; if (size > 64 * 1024) { reject(new Error('body too large')); req.destroy(); } else chunks.push(c); });
+  req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+  req.on('error', reject);
+});
+
+/**
+ * @returns {Promise<{port:number, close:()=>Promise<void>, sessions:Set<CallSession>, limiter:CallLimiter}>}
+ */
+export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), dataDir = join(ROOT, 'data'), config = {}, guards = {}, log } = {}) {
+  const g = { wsToken: '', authToken: '', publicBaseUrl: '', lang: 'id-ID', maxCallMs: MAX_CALL_MS, ...guards };
+  if (g.requireGuards && (!g.wsToken || !g.authToken)) {
+    return Promise.reject(new Error('REQUIRE_GUARDS=1 but WS_TOKEN / TWILIO_AUTH_TOKEN missing: refusing to start unguarded'));
+  }
+  const memory = new CallerMemory({ dir: dataDir });
+  const logger = log ?? ((event, data = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), event, ...data })));
+  const sessions = new Set();
+  const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 1, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6 });
+  limiter.setKillSwitch(Boolean(g.killSwitch));
+  const testPage = readFileSync(join(ROOT, 'public', 'uji.html'), 'utf8');
+
+  const publicUrl = (req, path) => g.publicBaseUrl
+    ? `${g.publicBaseUrl}${path}`
+    : `https://${req.headers.host}${path}`;
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const path = url.pathname;
+    try {
+      if (path === '/health') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, llm: llm.name, calls: sessions.size, killed: limiter.killed }));
+        return;
+      }
+
+      if (path === '/twiml' && req.method === 'POST') {
+        const params = Object.fromEntries(new URLSearchParams(await readBody(req)));
+        if (g.authToken) {
+          const ok = validateTwilioSignature({
+            authToken: g.authToken,
+            url: publicUrl(req, '/twiml'),
+            params,
+            signature: req.headers['x-twilio-signature'],
+          });
+          if (!ok) {
+            logger('twiml_rejected', { reason: 'bad_signature' });
+            res.writeHead(403, { 'Content-Type': 'text/plain' });
+            res.end('forbidden');
+            return;
+          }
+        }
+        if (limiter.killed) {
+          logger('twiml_rejected', { reason: 'kill_switch' });
+          res.writeHead(200, { 'Content-Type': 'text/xml' });
+          res.end(refusalTwiml());
+          return;
+        }
+        const wsBase = publicUrl(req, '').replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
+        const wsUrl = `${wsBase}/ws${g.wsToken ? `/${g.wsToken}` : ''}`;
+        res.writeHead(200, { 'Content-Type': 'text/xml' });
+        res.end(conversationRelayTwiml({
+          wsUrl,
+          lang: g.lang,
+          voice: g.voice || undefined,
+          customParameters: { lang: g.lang.startsWith('id') ? 'id' : 'en' },
+        }));
+        return;
+      }
+
+      const uji = path.match(/^\/uji\/([^/]+)(\/voice-token)?$/);
+      if (uji && req.method === 'GET') {
+        if (!tokenMatches(g.wsToken, decodeURIComponent(uji[1]))) {
+          logger('uji_rejected', { reason: 'bad_token' });
+          res.writeHead(404, { 'Content-Type': 'text/plain' });
+          res.end('not found');
+          return;
+        }
+        if (!uji[2]) {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(testPage);
+          return;
+        }
+        const { token, identity, expiresAt } = mintVoiceToken({
+          accountSid: g.accountSid, apiKeySid: g.apiKeySid,
+          apiKeySecret: g.apiKeySecret, outgoingApplicationSid: g.twimlAppSid,
+        });
+        logger('voice_token_minted', { identity, expiresAt });
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ token, identity }));
+        return;
+      }
+
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('not found');
+    } catch (e) {
+      logger('http_error', { error: String(e.message).slice(0, 160) });
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end('error');
+    }
+  });
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+  server.on('upgrade', (req, socket, head) => {
+    const path = new URL(req.url, 'http://localhost').pathname;
+    const m = path.match(/^\/ws(?:\/([^/]+))?$/);
+    const tokenOk = g.wsToken ? tokenMatches(g.wsToken, m?.[1] ? decodeURIComponent(m[1]) : '') : Boolean(m);
+    if (!m || !tokenOk) {
+      logger('ws_rejected', { reason: 'bad_token' });
+      socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    const slot = limiter.tryAcquire();
+    if (!slot.ok) {
+      logger('ws_rejected', { reason: slot.reason });
+      socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      ws.__slot = slot;
+      wss.emit('connection', ws, req);
+    });
+  });
+
+  wss.on('connection', (ws) => {
+    const session = new CallSession({
+      llm,
+      memory,
+      config,
+      log: logger,
+      send: (m) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); },
+    });
+    sessions.add(session);
+    // Hard cap: no call may run past maxCallMs, whatever the game state.
+    const cap = setTimeout(() => {
+      logger('call_cap_reached', { maxCallMs: g.maxCallMs });
+      ws.close(1000, 'max call duration');
+    }, g.maxCallMs);
+    cap.unref?.();
+    let bad = 0;
+    ws.on('message', (raw) => {
+      const parsed = parseInbound(raw);
+      if (!parsed.ok) {
+        bad += 1;
+        logger('bad_message', { error: parsed.error });
+        if (bad >= 10) ws.close(1007, 'Too many malformed messages');
+        return;
+      }
+      bad = 0;
+      if (parsed.msg.type === 'setup' && !ws.__identified) {
+        ws.__identified = true;
+        const hourly = limiter.checkHourly(parsed.msg.from || 'anonymous');
+        if (!hourly.ok) {
+          logger('ws_rejected', { reason: hourly.reason });
+          ws.close(1008, 'call limit reached');
+          return;
+        }
+      }
+      session.handle(parsed.msg);
+    });
+    ws.on('close', () => { clearTimeout(cap); session.close(); sessions.delete(session); ws.__slot?.release(); });
+    ws.on('error', (e) => logger('ws_error', { error: String(e.message) }));
+  });
+
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => {
+      const actual = server.address().port;
+      logger('listening', { url: `ws://${host}:${actual}/ws${g.wsToken ? '/<token>' : ''}`, llm: llm.name, guards: Boolean(g.wsToken && g.authToken) });
+      resolve({
+        port: actual,
+        sessions,
+        limiter,
+        close: () => new Promise((done) => {
+          for (const c of wss.clients) c.terminate();
+          wss.close(() => server.close(() => done()));
+        }),
+      });
+    });
+  });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  startServer({
+    port: Number(process.env.PORT ?? 8080),
+    host: process.env.HOST ?? '127.0.0.1',
+    dataDir: process.env.DATA_DIR ?? join(ROOT, 'data'),
+    config: { defaultLang: process.env.DEFAULT_LANG ?? 'id' },
+    guards: configFromEnv(),
+  }).catch((e) => { console.error(e.message); process.exit(1); });
+}

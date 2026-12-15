@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji Telepon Kancil</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; text-align: center; background: #10241a; color: #eef7f0; }
+  h1 { font-size: 24px; }
+  p { line-height: 1.5; }
+  button { font-size: 20px; padding: 16px 32px; border-radius: 999px; border: 0; margin: 8px; cursor: pointer; }
+  #panggil { background: #2e9e5b; color: #fff; }
+  #panggil:disabled { opacity: .45; cursor: wait; }
+  #coba-lagi { background: #e67e22; color: #fff; }
+  #putus { background: #c0392b; color: #fff; display: none; }
+  #status { min-height: 48px; font-size: 17px; }
+  .catatan { font-size: 14px; opacity: .8; }
+</style>
+</head>
+<body>
+<h1>Telepon Si Kancil</h1>
+<p>Kamu jadi Pak Buaya. Kancil akan berusaha menipumu supaya dilepas.<br>Jangan tertipu, ya.</p>
+<p id="status">Menyiapkan/Membangunkan Kancil...</p>
+<button id="panggil" disabled>Panggil Kancil</button>
+<button id="putus">Putuskan</button>
+<button id="coba-lagi" style="display:none">Coba Lagi</button>
+<p class="catatan">Panggilan dibatasi paling lama lima menit. Suara Bahasa Indonesia.</p>
+<!-- Twilio Voice JavaScript SDK 2.x. Verify this exact CDN build against
+     Twilio's official docs before the first paid test call (see NOTES.md). -->
+<script src="https://sdk.twilio.com/js/client/releases/2.12.4/twilio.min.js"></script>
+<script>
+  const statusEl = document.getElementById('status');
+  const btnPanggil = document.getElementById('panggil');
+  const btnPutus = document.getElementById('putus');
+  const btnCobaLagi = document.getElementById('coba-lagi');
+  let device = null;
+  let call = null;
+  const setStatus = (t) => { statusEl.textContent = t; };
+
+  // Hosting gratis bisa tidur; bangunkan server dulu lewat /health dan
+  // aktifkan tombol panggil hanya setelah server menjawab 200.
+  const HEALTH_INTERVAL_MS = 3000;
+  const HEALTH_TIMEOUT_MS = 3 * 60 * 1000;
+  async function tungguServerSiap() {
+    btnPanggil.disabled = true;
+    btnCobaLagi.style.display = 'none';
+    setStatus('Menyiapkan/Membangunkan Kancil...');
+    const mulai = Date.now();
+    while (Date.now() - mulai < HEALTH_TIMEOUT_MS) {
+      try {
+        const res = await fetch('/health', { cache: 'no-store' });
+        if (res.ok) {
+          setStatus('Siap. Tekan tombol hijau, lalu izinkan mikrofon.');
+          btnPanggil.disabled = false;
+          return;
+        }
+      } catch (e) { /* server masih bangun, coba lagi */ }
+      await new Promise((r) => setTimeout(r, HEALTH_INTERVAL_MS));
+    }
+    setStatus('Kancil belum bangun juga setelah 3 menit. Periksa koneksi, lalu coba lagi.');
+    btnCobaLagi.style.display = 'inline-block';
+  }
+  btnCobaLagi.addEventListener('click', tungguServerSiap);
+  tungguServerSiap();
+
+  async function ambilToken() {
+    // Same secret path as this page: /uji/<token> -> /uji/<token>/voice-token
+    const res = await fetch(location.pathname.replace(/\/?$/, '') + '/voice-token');
+    if (!res.ok) throw new Error('token gagal: ' + res.status);
+    return (await res.json()).token;
+  }
+
+  btnPanggil.addEventListener('click', async () => {
+    btnPanggil.disabled = true;
+    try {
+      setStatus('Menyiapkan sambungan...');
+      const token = await ambilToken();
+      device = new Twilio.Device(token, { codecPreferences: ['opus', 'pcmu'] });
+      device.on('error', (e) => setStatus('Ada kendala: ' + e.message));
+      await device.register();
+      call = await device.connect({ params: { lang: 'id' } });
+      call.on('accept', () => {
+        setStatus('Tersambung. Dengarkan Kancil, lalu bicara sebagai Pak Buaya.');
+        btnPutus.style.display = 'inline-block';
+      });
+      call.on('disconnect', () => {
+        setStatus('Panggilan selesai. Terima kasih sudah menguji.');
+        btnPutus.style.display = 'none';
+        btnPanggil.disabled = false;
+      });
+      call.on('error', (e) => setStatus('Panggilan gagal: ' + e.message));
+    } catch (e) {
+      setStatus('Tidak bisa menyambung: ' + e.message);
+      btnPanggil.disabled = false;
+    }
+  });
+
+  btnPutus.addEventListener('click', () => { if (call) call.disconnect(); });
+</script>
+</body>
+</html>
