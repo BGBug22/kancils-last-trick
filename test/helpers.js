@@ -22,4 +22,4 @@ export async function mockServer({ llm = new MockLLM({ chunkDelayMs: 2 }), dataD
   return { ...srv, url: `ws://127.0.0.1:${srv.port}/ws`, logs, dataDir };
 }
 
-export const kancilLines = (r) => r.transcript.filter((e) => e.who === 'kancil').map((e) => e.text);
+export const kancilLines = (r) => r.transcript.filter((e) => e.who === 'kancil').map((e) => e.text.replace(/^\[[a-z]+\] /, ''));

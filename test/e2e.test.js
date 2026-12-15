@@ -21,11 +21,11 @@ function assertWellFormed(r) {
 test('crocodile wins: four refusals, four different tricks, then "end"', async () => {
   const s = await mockServer();
   try {
-    const r = await runScript({ url: s.url, setup: { from: '+15550100011' }, steps: say('No.', 'Liar.', 'Never.', 'Nice try.') });
+    const r = await runScript({ url: s.url, setup: { from: '+15550100011' }, steps: say('Hmm.', 'No.', 'Liar.', 'Never.', 'Nice try.') });
     assertWellFormed(r);
     assert.equal(r.ended, true);
     const lines = kancilLines(r);
-    assert.equal(lines.length, 5);
+    assert.equal(lines.length, 6);
     assert.match(lines[0], /^Aduh, my leg!/);
     assert.match(lines.at(-1), /You win, Pak Buaya/);
     const end = r.outbound.at(-1);
@@ -87,10 +87,10 @@ test('memory across calls: greets a returning caller and does not repeat failed 
   const s = await mockServer();
   try {
     const from = '+15550100016';
-    const r1 = await runScript({ url: s.url, setup: { from }, steps: say('No.', 'No.', 'No.', 'No.') });
+    const r1 = await runScript({ url: s.url, setup: { from }, steps: say('Hmm.', 'No.', 'No.', 'No.', 'No.') });
     const used1 = s.logs.filter((l) => l.event === 'kancil' && l.trick).map((l) => l.trick);
     s.logs.length = 0;
-    const r2 = await runScript({ url: s.url, setup: { from }, steps: say('No.', 'No.', 'No.', 'No.') });
+    const r2 = await runScript({ url: s.url, setup: { from }, steps: say('Hmm.', 'No.', 'No.', 'No.', 'No.') });
     const used2 = s.logs.filter((l) => l.event === 'kancil' && l.trick).map((l) => l.trick);
     assert.match(kancilLines(r1)[0], /^Aduh, my leg!/);
     assert.match(kancilLines(r2)[0], /it is you again, Pak Buaya/);
@@ -109,7 +109,7 @@ test('memory across calls: greets a returning caller and does not repeat failed 
 test('hang-up mid-call is still remembered', async () => {
   const s = await mockServer();
   try {
-    await runScript({ url: s.url, setup: { from: '+15550100018' }, steps: say('No.') });
+    await runScript({ url: s.url, setup: { from: '+15550100018' }, steps: say('Hmm.', 'No.') });
     await new Promise((r) => setTimeout(r, 50));
     const rec = new CallerMemory({ dir: s.dataDir }).get('+15550100018');
     assert.equal(rec.calls, 1);
@@ -121,11 +121,11 @@ test('hang-up mid-call is still remembered', async () => {
 test('Indonesian by setup parameter: whole call in Indonesian', async () => {
   const s = await mockServer();
   try {
-    const r = await runScript({ url: s.url, setup: { from: '+6281200000001', lang: 'id-ID' }, steps: say('Bohong!', 'Tidak mau.', 'Hmm, terus?', 'Baiklah, kulepas kamu.') });
+    const r = await runScript({ url: s.url, setup: { from: '+6281200000001', lang: 'id-ID' }, steps: say('Hmm.', 'Bohong!', 'Tidak mau.', 'Hmm, terus?', 'Baiklah, kulepas kamu.') });
     assertWellFormed(r);
     const lines = kancilLines(r);
     assert.match(lines[0], /^Aduh, kakiku! Sebentar, sebentar, jangan digigit kuat-kuat\./);
-    assert.match(lines[1], /Ya sudah, lupakan yang tadi/);
+    assert.match(lines[2], /Ya sudah, lupakan yang tadi/);
     assert.equal(JSON.parse(r.outbound.at(-1).handoffData).ending, 'kancil_escaped');
     assert.ok(s.logs.filter((l) => l.event === 'kancil').every((l) => l.lang === 'id'));
   } finally { await s.close(); }
@@ -134,11 +134,11 @@ test('Indonesian by setup parameter: whole call in Indonesian', async () => {
 test('Indonesian detected from the first thing the caller says, then locked', async () => {
   const s = await mockServer();
   try {
-    const r = await runScript({ url: s.url, setup: { from: '+6281200000002' }, steps: say('Aku tidak percaya, Kancil!', 'No.', 'Tidak.', 'Tidak.') });
+    const r = await runScript({ url: s.url, setup: { from: '+6281200000002' }, steps: say('Aku tidak percaya, Kancil!', 'Tidak.', 'Tidak.', 'Tidak.', 'Tidak.') });
     assertWellFormed(r);
     const lines = kancilLines(r);
     assert.match(lines[0], /^Aduh, my leg!/, 'greeting uses the default language');
-    assert.match(lines[1], /Ya sudah, lupakan yang tadi/, 'switches after hearing Indonesian');
+    assert.match(lines[2], /Ya sudah, lupakan yang tadi/, 'switches after hearing Indonesian');
     assert.ok(s.logs.some((l) => l.event === 'lang_switch' && l.lang === 'id'));
     const langs = s.logs.filter((l) => l.event === 'kancil').map((l) => l.lang);
     assert.deepEqual(langs.slice(1), langs.slice(1).map(() => 'id'), 'stays Indonesian even after an English word');
@@ -224,7 +224,7 @@ test('a silent caller gets nudged, and an empty transcript is not an answer', as
   try {
     const r = await runScript({
       url: s2.url, setup: { from: '+15550100022' },
-      steps: [{ say: '' }, { say: 'Okay, go ahead.' }],
+      steps: [{ say: '' }, { say: 'Hmm.' }, { say: 'Okay, go ahead.' }],
       replyTimeoutMs: 3000,
     });
     assertWellFormed(r);

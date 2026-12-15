@@ -23,16 +23,16 @@ const MARKDOWN_OR_EMOJI = /[*_#`>|\[\]]|\p{Extended_Pictographic}/u;
 for (const lang of ['en', 'id']) {
   test(`[${lang}] scripted lines for every beat are speakable`, () => {
     const g = new Game({ lang });
-    const beats = [g.start(), g.onCallerTurn('hmm'), g.onCallerTurn(lang === 'id' ? 'tidak' : 'no')];
+    const beats = [g.start(), g.onCallerTurn('hmm'), g.onCallerTurn('hmm'), g.onCallerTurn(lang === 'id' ? 'tidak' : 'no')];
     g.onInterrupt('x');
     beats.push(g.onCallerTurn('hmm'));
     beats.push(g.onCallerTurn(lang === 'id' ? 'tidak' : 'no'));
     beats.push(g.onCallerTurn(lang === 'id' ? 'tidak' : 'no'));
     beats.push(g.onCallerTurn(lang === 'id' ? 'tidak' : 'no'));
-    const g2 = new Game({ lang }); g2.start(); beats.push(g2.onCallerTurn(lang === 'id' ? 'oke' : 'okay'));
+    const g2 = new Game({ lang }); g2.start(); g2.onCallerTurn('hmm'); beats.push(g2.onCallerTurn(lang === 'id' ? 'oke' : 'okay'));
     const g3 = new Game({ lang }); g3.start(); beats.push(g3.onTimeout());
     const kinds = new Set(beats.map((b) => b.kind));
-    for (const k of ['open', 'press', 'switch', 'fluster', 'last_trick', 'concede', 'escape', 'time_up']) assert.ok(kinds.has(k), `missing beat ${k}`);
+    for (const k of ['open', 'pitch', 'press', 'switch', 'fluster', 'last_trick', 'concede', 'escape', 'time_up']) assert.ok(kinds.has(k), `missing beat ${k}`);
     for (const b of beats) {
       const line = scriptedLine(b);
       assert.ok(line.length > 15, b.kind);
@@ -45,7 +45,7 @@ for (const lang of ['en', 'id']) {
 
 test('prompt language follows the call language and never leaks the note into the system role', () => {
   const en = buildMessages({ beat: new Game({ lang: 'en' }).start() });
-  const id = buildMessages({ beat: new Game({ lang: 'id' }).start(), callerText: 'Halo "Kancil"' });
+  const gid = new Game({ lang: 'id' }); gid.start(); const id = buildMessages({ beat: gid.onCallerTurn('Halo'), callerText: 'Halo "Kancil"' });
   assert.match(en[0].content, /Plain spoken English only/);
   assert.match(id[0].content, /bahasa Indonesia sehari-hari/);
   assert.match(en.at(-1).content, /Private director note/);

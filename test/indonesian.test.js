@@ -120,7 +120,7 @@ test('what the caller would naturally answer to each Indonesian pitch is underst
 });
 
 test('Indonesian prompt: fixes the pronouns, forbids giving the trick away, and carries a spoken example', () => {
-  const beat = new Game({ lang: 'id' }).start();
+  const g = new Game({ lang: 'id' }); g.start(); const beat = g.onCallerTurn('Hmm');
   const messages = buildMessages({ beat });
   const system = messages[0].content;
   assert.match(system, /Sebut dirimu "aku"/);

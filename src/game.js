@@ -123,6 +123,7 @@ export class Game {
     if (this.phase !== 'intro') throw new Error('game already started');
     this.startedAt = this.now();
     this.phase = 'playing';
+    this.sceneDone = false;
     this._startRound();
     return this._beat('open');
   }
@@ -150,7 +151,7 @@ export class Game {
     if (this.phase !== 'playing') return null;
     if (this.timeLeftMs() <= 0) { this._end('time_up'); return this._beat('time_up', { intent: null }); }
     this.confidence = clamp(this.confidence - 5, 0, 100);
-    return this._beat('nudge', { intent: null, silent: true });
+    return this._beat('nudge', { intent: null, silent: true, scene: !this.sceneDone });
   }
 
   /** Fire when the clock runs out even though nobody spoke. */
@@ -176,6 +177,14 @@ export class Game {
 
   _advance(intent, extra) {
     if (this.phase === 'intro') throw new Error('call start() first');
+    // Two-stage opening: the first thing the caller says gets an answer and
+    // only then the first trick is pitched. No trick can succeed or fail
+    // before it has been pitched.
+    if (!this.sceneDone && this.phase === 'playing') {
+      this.sceneDone = true;
+      this.justInterrupted = false;
+      return this._beat('pitch', { intent, ...extra });
+    }
     if (this.phase === 'ended') return this._beat('after_end', { intent, ...extra });
 
     const wasInterrupted = this.justInterrupted;

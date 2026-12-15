@@ -97,11 +97,12 @@ export function directorNote(beat) {
           'Panggilan baru tersambung. Dia sedang menggigit kakimu.',
           historyNote(beat.memory, lang),
           returning ? 'Buka dengan satu kalimat pendek yang menunjukkan kamu mengenalnya, misalnya "Aduh, kamu lagi!"' : 'Buka dengan satu seruan kaget yang pendek, misalnya "Aduh, kakiku!"',
-          `Lalu mulai siasat pertamamu. ${trick}`,
-          sample(t?.pitch),
+          'Ini tahap adegan saja: sebut kamu tertangkap kakinya di tepi sungai saat mau menyeberang, mohon jangan dimakan, dua kalimat pendek saja. JANGAN mulai siasat, jangan menyebut daging, hitungan, raja, atau permintaan apa pun selain jangan dimakan. Sesudah itu berhenti dan biarkan dia bicara dulu.',
           beat.recycled ? 'Kamu sudah kehabisan siasat baru untuknya, jadi ini siasat lama. Jangan mengakuinya.' : '',
           mood,
         ]);
+      case 'pitch':
+        return join(['Dia baru saja bicara pertama kali. Jawab dulu kata-katanya dengan singkat dan nyambung, satu kalimat. Baru sesudah itu mulai siasat pertamamu pelan-pelan, satu permintaan saja, jangan menumpuk permintaan.', trick, sample(t?.pitch), mood]);
       case 'nudge':
         return join(['Dia diam saja. Sapa dia dengan agak cemas, pastikan dia masih mendengarkan, lalu ulangi yang kamu mau dalam satu kalimat pendek.', trick, sample(pressLine(beat)), mood]);
       case 'press':
@@ -131,11 +132,12 @@ export function directorNote(beat) {
         'The call has just connected. He has you by the leg.',
         historyNote(beat.memory, lang),
         returning ? 'Open with one short sentence that shows you remember him, for example "Aduh, you again!"' : 'Open with one short startled cry, for example "Aduh, my leg!"',
-        `Then start your first trick. ${trick}`,
-        sample(t?.pitch),
+        'This is the scene only: say he caught your leg at the riverbank while you were crossing, beg not to be eaten, two short sentences at most. Do NOT start any trick, mention meat, counting, a king, or ask for anything except not to be eaten. Then stop and let him speak first.',
         beat.recycled ? 'You have run out of new tricks for him, so this is an old one. Do not admit that.' : '',
         mood,
       ]);
+    case 'pitch':
+      return join(['He has just spoken for the first time. Answer his words briefly and directly first, one sentence. Only then start your first trick gently, one ask only, never stack requests.', trick, sample(t?.pitch), mood]);
     case 'nudge':
       return join(['He has gone quiet. Check he is still there, a little worried, then repeat what you want in one short sentence.', trick, sample(pressLine(beat)), mood]);
     case 'press':
@@ -163,6 +165,7 @@ export const LINES = {
     helloLost: 'Ampun, it is you again, Pak Buaya. The sharp one.',
     helloWon: 'Wah, Pak Buaya, back for more? You caught me again.',
     helloAgain: 'Aduh, Pak Buaya, we meet again.',
+    scene: 'Please do not eat me, Pak Buaya. I was only crossing the river when you caught my leg.',
     fluster: ['Wah, wah, let me finish, Pak Buaya!', 'Eh, eh, one moment, Pak Buaya!', 'Wait, wait, I was not finished!'],
     switch: ['Never mind that. Forget I said it.', 'Wait, wait. Forget that one.', 'Hmm, no. Listen to this instead.'],
     last: 'Ampun, ampun.',
@@ -176,6 +179,7 @@ export const LINES = {
     helloLost: 'Ampun, kamu lagi. Buaya yang paling susah dibohongi.',
     helloWon: 'Wah, kamu lagi! Belum kapok kutipu, ya?',
     helloAgain: 'Aduh, ketemu lagi kita.',
+    scene: 'Ampun, jangan dimakan dulu, Pak Buaya. Aku cuma mau menyeberang sungai, kok kakiku malah tertangkap.',
     fluster: ['Eh, eh, sebentar, biar aku selesai bicara dulu!', 'Wah, wah, tunggu dulu, Pak Buaya!', 'Sebentar, sebentar, kalimatku belum selesai!'],
     switch: ['Ya sudah, lupakan yang tadi.', 'Eh, tunggu. Yang tadi tidak usah dipikirkan.', 'Hmm, bukan itu. Dengar yang ini saja.'],
     last: 'Ampun, ampun.',
@@ -217,9 +221,10 @@ function rawScriptedLine(beat) {
       if (mem.calls > 0 && mem.lastEnding === 'crocodile_wins') hello = L.helloLost;
       else if (mem.calls > 0 && mem.lastEnding === 'kancil_escaped') hello = L.helloWon;
       else if (mem.calls > 0) hello = L.helloAgain;
-      return `${hello} ${t.pitch}`;
+      return `${hello} ${L.scene}`;
     }
-    case 'nudge': return `${variant(L.nudge, beat)} ${pressLine(beat)}`;
+    case 'nudge': return beat.scene ? `${variant(L.nudge, beat)} ${L.scene}` : `${variant(L.nudge, beat)} ${pressLine(beat)}`;
+    case 'pitch': return t.pitch;
     case 'press': return pressLine(beat);
     case 'fluster': return `${variant(L.fluster, beat)} ${pressLine(beat)}`;
     case 'switch': return `${variant(L.switch, beat)} ${t.pitch}`;

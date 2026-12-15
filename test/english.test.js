@@ -85,7 +85,7 @@ test('what the caller would naturally answer to each English pitch is understood
 });
 
 test('English prompt: one address, never reveal the trick, spoken example in the note', () => {
-  const beat = new Game({ lang: 'en' }).start();
+  const g = new Game({ lang: 'en' }); g.start(); const beat = g.onCallerTurn('hmm');
   const system = buildMessages({ beat })[0].content;
   assert.match(system, /"Pak Buaya", at most once/);
   assert.match(system, /Never reveal that it is a trick/);

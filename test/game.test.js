@@ -36,6 +36,7 @@ for (const [lang, yes, no, meh] of [
   test(`[${lang}] ending: Kancil escapes when the caller falls for the trick`, () => {
     const g = new Game({ memory: fresh(), now: clock(), lang });
     const first = g.start().trick.id;
+    assert.equal(g.onCallerTurn(meh).kind, 'pitch');
     const b = g.onCallerTurn(yes);
     assert.equal(b.kind, 'escape');
     assert.equal(b.ending, 'kancil_escaped');
@@ -48,6 +49,7 @@ for (const [lang, yes, no, meh] of [
   test(`[${lang}] ending: crocodile wins after refusing every trick, the 4th is a "last trick"`, () => {
     const g = new Game({ memory: fresh(), now: clock(), lang });
     const seen = [g.start().trick.id];
+    assert.equal(g.onCallerTurn(meh).kind, 'pitch');
     const b2 = g.onCallerTurn(no); assert.equal(b2.kind, 'switch'); seen.push(b2.trick.id);
     const b3 = g.onCallerTurn(no); assert.equal(b3.kind, 'switch'); seen.push(b3.trick.id);
     const b4 = g.onCallerTurn(no); assert.equal(b4.kind, 'last_trick'); assert.equal(b4.trick.last, true); seen.push(b4.trick.id);
@@ -62,6 +64,7 @@ for (const [lang, yes, no, meh] of [
   test(`[${lang}] neutral answers make Kancil press, then give up on the trick`, () => {
     const g = new Game({ memory: fresh(), now: clock(), lang });
     const t1 = g.start().trick.id;
+    assert.equal(g.onCallerTurn(meh).kind, 'pitch');
     assert.equal(g.onCallerTurn(meh).kind, 'press');
     assert.equal(g.onCallerTurn(meh).kind, 'press');
     const b = g.onCallerTurn(meh);
@@ -75,6 +78,7 @@ test('ending: time up, both when the caller speaks late and when nobody speaks',
   const c = clock(1000);
   const g = new Game({ memory: fresh(), now: c, config: { timeLimitMs: 60_000 } });
   g.start();
+  assert.equal(g.onCallerTurn('hmm').kind, 'pitch');
   c.t += 59_000;
   assert.equal(g.onCallerTurn('hmm').kind, 'press');
   c.t += 2_000;
@@ -92,6 +96,7 @@ test('ending: time up, both when the caller speaks late and when nobody speaks',
 test('interrupts shake Kancil: confidence drops, mood changes, second barge-in kills the trick', () => {
   const g = new Game({ memory: fresh(), now: clock() });
   const t1 = g.start().trick.id;
+  assert.equal(g.onCallerTurn('hmm what').kind, 'pitch');
   assert.equal(g.mood, 'smug');
   const s1 = g.onInterrupt('The King sent');
   assert.equal(s1.confidence, 55);
@@ -120,6 +125,7 @@ test('mood thresholds', () => {
 test('keypad drives the story too', () => {
   const g = new Game({ memory: fresh(), now: clock() });
   g.start();
+  assert.equal(g.onCallerTurn('hmm').kind, 'pitch');
   assert.equal(g.onDtmf('2').kind, 'switch');
   assert.equal(g.onDtmf('5').kind, 'press');
   assert.equal(g.onDtmf('1').kind, 'escape');
@@ -172,6 +178,7 @@ test('silence nudges without advancing the story', () => {
   assert.equal(nudge.round, 1);
   assert.ok(nudge.confidence < open.confidence);
   // the caller can still refuse the same trick afterwards
+  assert.equal(g.onCallerTurn('Hmm.').kind, 'pitch');
   assert.equal(g.onCallerTurn('No.').kind, 'switch');
   const g2 = new Game({ lang: 'id' });
   assert.equal(g2.onSilence(), null, 'no nudge before the call starts');
