@@ -6,3 +6,4 @@ data/
 transcripts/
 corpus/
 NOTES.md
+!.env.example

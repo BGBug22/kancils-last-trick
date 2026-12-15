@@ -7,8 +7,47 @@ Indonesian folklore, by the leg. He has a few minutes and a handful of tricks to
 your jaws. Fall for one and he escapes. Refuse them all and you win. Call again and he remembers you,
 and he will not try the tricks that already failed on you.
 
-**Status: stage 1 of the project. Only the NPC brain exists and it has only been tested over text.**
-No phone call has been made, no Twilio account has been used. See [Honest limits](#honest-limits).
+**Status: live and callable.** The brain runs on a small Node server; a browser test page
+(Twilio Voice JavaScript SDK) places a real Conversation Relay call to it. Tested end to end
+by voice in Indonesian and by simulator in English. See [Honest limits](#honest-limits).
+
+## Features
+
+- **Bilingual, per call.** Indonesian (`id-ID`, ElevenLabs voice "Kira") or English
+  (`en-US`, Twilio's default ElevenLabs voice), chosen on the call page before dialing.
+  Speech recognition is Deepgram `nova-3-general` via Conversation Relay.
+- **Two-beat opening.** Kancil first plays the caught scene and waits for the crocodile to
+  speak; only then does the first trick begin. No instant sales pitch.
+- **Answer first.** Questions and accusations are answered in Kancil's own words before any
+  trick continues, and he never parrots the caller's sentence back.
+- **Barge-in.** `interruptible="any"`: talk over him and he panics and changes tactic.
+- **Deterministic rules, LLM voice.** A small game engine decides fall/resist/neutral from
+  the caller's words; the LLM (Groq `openai/gpt-oss-20b`) only performs the line. Scripted
+  fallbacks keep the call alive if the LLM fails.
+- **Memory.** Returning callers are remembered by hashed identity; failed tricks are not
+  repeated on them.
+- **Guarded test page.** The browser call page sits behind a secret path token, TwiML
+  requests are signature-checked, and calls are capped (1 concurrent, 5 minutes,
+  6 per caller per hour, kill switch).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  A[Caller: browser Voice SDK<br/>or phone] -->|WebRTC / PSTN| B[Twilio Voice]
+  B -->|POST /twiml<br/>signature checked| C[Node server]
+  C -->|ConversationRelay TwiML<br/>lang + voice per call| B
+  B <-->|WebSocket: setup / prompt / interrupt| D[Session]
+  D --> E[Game engine<br/>deterministic rules]
+  D --> F[Persona + director notes<br/>id / en]
+  F --> G[Groq LLM<br/>streaming, scripted fallback]
+  E --> H[Caller memory<br/>hashed identity]
+  D -->|one buffered text token| B
+  B -->|ElevenLabs TTS| A
+```
+
+Replies are buffered and sent as a single text token: sentence-by-sentence tokens made the
+synthesized voice drop words mid-reply in live testing.
 
 ## What is in here
 
