@@ -179,7 +179,6 @@ export class CallSession {
       const wire = sentence;
       first = false;
       this.send(textMessage(last ? wire : `${wire} `, last, opts));
-      spoken.push(sentence);
     };
     const address = { seen: false, lang: beat.lang };
     const offer = (raw) => {
@@ -188,7 +187,10 @@ export class CallSession {
       const norm = (s) => s.toLowerCase().replace(/[^a-z ]/g, '').trim();
       if (norm(sentence) && norm(sentence) === norm(pending ?? spoken.at(-1) ?? '')) return true;
       if (spoken.length + (pending ? 1 : 0) >= this.cfg.maxSentencesPerTurn) return false;
-      if (pending !== null) emit(pending, false);
+      // Buffer the whole reply and send it as ONE token: sentence-by-sentence
+      // tokens made the TTS stutter and drop words on a real phone call
+      // (Bagus, 15 Des 2026). The LLM finishes in a few hundred ms anyway.
+      if (pending !== null) spoken.push(pending);
       pending = sentence;
       return true;
     };
@@ -224,7 +226,8 @@ export class CallSession {
     } else if (firstTokenMs !== null) {
       this.stats.firstTokenMs.push(Math.round(firstTokenMs));
     }
-    if (pending !== null) emit(pending, true);
+    if (pending !== null) { spoken.push(pending); pending = null; }
+    if (spoken.length) emit(spoken.join(' '), true);
 
     this.history.push({ role: 'user', content: this._userLine(callerText) }, { role: 'assistant', content: spoken.join(' ') });
     this.log('kancil', { beat: beat.kind, trick: beat.trick?.id, mood: beat.mood, lang: beat.lang, source, firstTokenMs: firstTokenMs === null ? null : Math.round(firstTokenMs), totalMs: Math.round(performance.now() - t0), text: spoken.join(' ') });

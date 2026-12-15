@@ -16,7 +16,7 @@ const esc = (s) => String(s)
  * @param {string} [o.welcomeGreeting]
  * @param {object} [o.customParameters] passed through to the setup message
  */
-export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvider = 'Google', welcomeGreeting, customParameters = {} }) {
+export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvider = 'ElevenLabs', welcomeGreeting, customParameters = {} }) {
   if (!wsUrl) throw new TypeError('wsUrl is required');
   const attrs = [
     `url="${esc(wsUrl)}"`,
