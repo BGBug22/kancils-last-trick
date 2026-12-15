@@ -173,17 +173,10 @@ export class CallSession {
     const t0 = performance.now();
     let firstTokenMs = null;
 
-    // ElevenLabs v4 audio tags carry the emotion the plain text cannot.
-    // Tags go only on the wire, never into history or the transcript.
-    const tag = beat.kind === 'open' ? '[startled] '
-      : beat.kind === 'escape' ? '[gleefully] '
-      : beat.mood === 'panicked' ? '[pleading] '
-      : beat.mood === 'nervous' ? '[nervously] '
-      : beat.mood === 'smug' ? '[cheekily] ' : '';
     const emit = (sentence, last) => {
       const opts = {};
       if (first && this.cfg.emitLang) opts.lang = this.cfg.bcp47[beat.lang] ?? this.cfg.bcp47.en;
-      const wire = first ? `${tag}${sentence}` : sentence;
+      const wire = sentence;
       first = false;
       this.send(textMessage(last ? wire : `${wire} `, last, opts));
       spoken.push(sentence);
