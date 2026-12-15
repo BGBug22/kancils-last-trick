@@ -100,7 +100,7 @@ const DEFER = rx('nanti|besok|lusa|bulan depan|minggu depan|habis itu|setelah it
 
 const RHETORICAL = rx([
   'kamu (?:pikir|kira|sangka)', 'dikira', 'memang(?:nya)? aku', 'siapa (?:yang|juga)(?: mau| percaya| bilang)?', 'ngapain aku',
-  '(?:buat|untuk) apa aku', 'mana (?:bisa|mau|sudi)', '(?:do )?you (?:really )?think i', 'do you take me', 'why would i',
+  'mana (?:bisa|mau|sudi)', '(?:do )?you (?:really )?think i', 'do you take me', 'why would i',
   'who would', 'like i would', 'as if i',
 ].join('|'));
 const THREAT = rx([
