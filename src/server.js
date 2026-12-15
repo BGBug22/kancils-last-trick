@@ -76,7 +76,18 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
     return Promise.reject(new Error('REQUIRE_GUARDS=1 but WS_TOKEN / TWILIO_AUTH_TOKEN missing: refusing to start unguarded'));
   }
   const memory = new CallerMemory({ dir: dataDir });
-  const logger = log ?? ((event, data = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), event, ...data })));
+  const baseLogger = log ?? ((event, data = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), event, ...data })));
+  // In-memory ring of recent call events, readable behind the uji token so a
+  // test call can be debugged (what STT heard vs what Kancil answered)
+  // without the caller having to transcribe it. Never persisted.
+  const debugLog = [];
+  const logger = (event, data = {}) => {
+    if (['call_start', 'caller', 'kancil', 'interrupt', 'llm_fallback', 'call_end', 'twilio_error'].includes(event)) {
+      debugLog.push({ t: new Date().toISOString(), event, ...data });
+      if (debugLog.length > 200) debugLog.splice(0, debugLog.length - 200);
+    }
+    baseLogger(event, data);
+  };
   const sessions = new Set();
   const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 1, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6 });
   limiter.setKillSwitch(Boolean(g.killSwitch));
@@ -131,7 +142,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         return;
       }
 
-      const uji = path.match(/^\/uji\/([^/]+)(\/voice-token|\/twilio\.min\.js)?$/);
+      const uji = path.match(/^\/uji\/([^/]+)(\/voice-token|\/twilio\.min\.js|\/transkrip)?$/);
       if (uji && req.method === 'GET') {
         if (!tokenMatches(g.wsToken, decodeURIComponent(uji[1]))) {
           logger('uji_rejected', { reason: 'bad_token' });
@@ -142,6 +153,11 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         if (!uji[2]) {
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end(testPage);
+          return;
+        }
+        if (uji[2] === '/transkrip') {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify(debugLog));
           return;
         }
         if (uji[2] === '/twilio.min.js') {

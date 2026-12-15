@@ -106,6 +106,7 @@ export class CallSession {
       }
       this.langLocked = true;
     }
+    this.log('caller', { text: msg.voicePrompt });
     const beat = this.game.onCallerTurn(msg.voicePrompt);
     if (beat.kind === 'after_end') return Promise.resolve();
     return this._enqueue(beat, msg.voicePrompt);
