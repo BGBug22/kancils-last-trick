@@ -24,7 +24,7 @@ export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, welcomeGr
     `transcriptionLanguage="${esc(lang)}"`,
     `ttsLanguage="${esc(lang)}"`,
   ];
-  if (voice) attrs.push(`voice="${esc(voice)}"`);
+  if (voice) attrs.push('ttsProvider="ElevenLabs"', `voice="${esc(voice)}"`);
   if (welcomeGreeting) attrs.push(`welcomeGreeting="${esc(welcomeGreeting)}"`);
   attrs.push('interruptible="any"', 'dtmfDetection="true"');
   const params = Object.entries(customParameters)

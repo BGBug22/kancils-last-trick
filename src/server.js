@@ -48,7 +48,9 @@ export function configFromEnv(env = process.env) {
     publicBaseUrl: (env.PUBLIC_BASE_URL ?? '').replace(/\/$/, ''),
     // Default id-ID ElevenLabs voice from Twilio's official voice table
     // (checked 15 Des 2026); override with TWILIO_VOICE_ID.
-    voice: env.TWILIO_VOICE_ID ?? '1k39YpzqXZn52BgyLyGO',
+    // -v4 model with lower stability (0.35) for a more expressive, less
+    // stiff delivery; format per Twilio voice-configuration docs.
+    voice: env.TWILIO_VOICE_ID ?? '1k39YpzqXZn52BgyLyGO-v4-0.35_0.8',
     lang: env.CALL_LANG ?? 'id-ID',
     killSwitch: env.KILL_SWITCH === '1',
     requireGuards: env.REQUIRE_GUARDS === '1',
