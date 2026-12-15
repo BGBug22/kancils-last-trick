@@ -79,6 +79,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
   const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 1, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6 });
   limiter.setKillSwitch(Boolean(g.killSwitch));
   const testPage = readFileSync(join(ROOT, 'public', 'uji.html'), 'utf8');
+  const voiceSdk = readFileSync(join(ROOT, 'node_modules', '@twilio', 'voice-sdk', 'dist', 'twilio.min.js'));
 
   const publicUrl = (req, path) => g.publicBaseUrl
     ? `${g.publicBaseUrl}${path}`
@@ -128,7 +129,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         return;
       }
 
-      const uji = path.match(/^\/uji\/([^/]+)(\/voice-token)?$/);
+      const uji = path.match(/^\/uji\/([^/]+)(\/voice-token|\/twilio\.min\.js)?$/);
       if (uji && req.method === 'GET') {
         if (!tokenMatches(g.wsToken, decodeURIComponent(uji[1]))) {
           logger('uji_rejected', { reason: 'bad_token' });
@@ -139,6 +140,11 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         if (!uji[2]) {
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end(testPage);
+          return;
+        }
+        if (uji[2] === '/twilio.min.js') {
+          res.writeHead(200, { 'Content-Type': 'application/javascript', 'Cache-Control': 'public, max-age=86400' });
+          res.end(voiceSdk);
           return;
         }
         const { token, identity, expiresAt } = mintVoiceToken({

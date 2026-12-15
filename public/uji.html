@@ -25,9 +25,13 @@
 <button id="putus">Putuskan</button>
 <button id="coba-lagi" style="display:none">Coba Lagi</button>
 <p class="catatan">Panggilan dibatasi paling lama lima menit. Suara Bahasa Indonesia.</p>
-<!-- Twilio Voice JavaScript SDK 2.x. Verify this exact CDN build against
-     Twilio's official docs before the first paid test call (see NOTES.md). -->
-<script src="https://sdk.twilio.com/js/client/releases/2.12.4/twilio.min.js"></script>
+<!-- Twilio Voice JavaScript SDK 2.x is not hosted on a CDN; it is served
+     from this server's own @twilio/voice-sdk dependency, behind the same
+     token path as this page. -->
+<script>
+  // Load the SDK from under this page's token path.
+  document.write('<script src="' + location.pathname.replace(/\/$/, '') + '/twilio.min.js"><\/script>');
+</script>
 <script>
   const statusEl = document.getElementById('status');
   const btnPanggil = document.getElementById('panggil');

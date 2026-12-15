@@ -4,7 +4,9 @@
   "description": "A voice-first NPC for Twilio Conversation Relay: you are the crocodile, Kancil the mouse-deer tries to talk his way out of your jaws.",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/server.js",
     "start:mock": "LLM_MODE=mock node src/server.js",
@@ -13,6 +15,7 @@
     "measure": "node scripts/measure-groq.js"
   },
   "dependencies": {
+    "@twilio/voice-sdk": "^2.19.1",
     "ws": "^8.18.0"
   }
 }
