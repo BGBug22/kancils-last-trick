@@ -31,9 +31,10 @@ const MAX_CALL_MS = 5 * 60_000;
 export function makeLLM(env = process.env) {
   if ((env.LLM_MODE ?? 'groq') === 'mock') return new MockLLM();
   const model = env.GROQ_MODEL ?? 'openai/gpt-oss-20b';
-  // gpt-oss models spend tokens on hidden reasoning; without these settings the visible reply came back empty.
-  const extraBody = model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low', max_tokens: 400 } : {};
-  return new GroqLLM({ model, extraBody });
+  // Fallback chain verified active on the account 16 Dec 2026; free limits
+  // are per model, so each step is a fresh daily quota.
+  const models = [model, 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'].filter((m, i, a) => a.indexOf(m) === i);
+  return new GroqLLM({ models });
 }
 
 /** Guard + Twilio configuration from the environment. Secrets stay in env only. */

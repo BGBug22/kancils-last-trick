@@ -15,20 +15,40 @@ export class GroqLLM {
    * @param {string} o.model
    * @param {object} [o.extraBody] provider-specific body fields (for example reasoning controls)
    */
-  constructor({ model, maxTokens = 160, temperature = 0.8, extraBody = {}, firstTokenTimeoutMs = 6000 } = {}) {
-    if (!model) throw new Error('GroqLLM needs a model id');
-    this.name = `groq:${model}`;
-    this.model = model;
+  constructor({ model, models, maxTokens = 160, temperature = 0.8, extraBody = {}, firstTokenTimeoutMs = 6000, fetchImpl } = {}) {
+    if (!model && !models?.length) throw new Error('GroqLLM needs a model id');
+    // Free-tier limits are per model, so a 429 on the primary falls through
+    // to the next model instead of silencing Kancil mid-call.
+    this.models = models?.length ? [...models] : [model];
+    this.name = `groq:${this.models.join('>')}`;
+    this.model = this.models[0];
+    this.fetchImpl = fetchImpl ?? fetch;
+    this.exhausted = new Set();
     this.maxTokens = maxTokens;
     this.temperature = temperature;
     this.extraBody = extraBody;
     this.firstTokenTimeoutMs = firstTokenTimeoutMs;
-    this.rateLimited = false;
     this.lastTiming = null;
   }
 
   async *stream({ messages, signal }) {
-    if (this.rateLimited) throw new RateLimitError('Groq rate limit was hit earlier; not calling again');
+    let lastErr = null;
+    for (const model of this.models) {
+      if (this.exhausted.has(model)) continue;
+      let yielded = false;
+      try {
+        for await (const delta of this.streamModel(model, { messages, signal })) { yielded = true; yield delta; }
+        return;
+      } catch (err) {
+        if (yielded || signal?.aborted) throw err;
+        lastErr = err;
+        if (err instanceof RateLimitError) this.exhausted.add(model);
+      }
+    }
+    throw lastErr ?? new RateLimitError('All Groq models are rate limited');
+  }
+
+  async *streamModel(model, { messages, signal }) {
     const ctl = new AbortController();
     const onAbort = () => ctl.abort(signal.reason);
     if (signal) {
@@ -40,7 +60,7 @@ export class GroqLLM {
     this.lastTiming = timing;
     const watchdog = setTimeout(() => ctl.abort(new Error(`no first token within ${this.firstTokenTimeoutMs} ms`)), this.firstTokenTimeoutMs);
     try {
-      const res = await fetch(ENDPOINT, {
+      const res = await this.fetchImpl(ENDPOINT, {
         method: 'POST',
         redirect: 'error',
         signal: ctl.signal,
@@ -51,17 +71,16 @@ export class GroqLLM {
           'User-Agent': UA,
         },
         body: JSON.stringify({
-          model: this.model,
+          model,
           messages,
           stream: true,
           max_tokens: this.maxTokens,
           temperature: this.temperature,
-          ...this.extraBody,
+          ...(model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low', max_tokens: 400 } : this.extraBody),
         }),
       });
       if (res.status === 429) {
-        this.rateLimited = true;
-        throw new RateLimitError(`Groq HTTP 429: ${(await res.text()).slice(0, 200)}`);
+        throw new RateLimitError(`Groq HTTP 429 (${model}): ${(await res.text()).slice(0, 200)}`);
       }
       if (!res.ok) throw new Error(`Groq HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
 
