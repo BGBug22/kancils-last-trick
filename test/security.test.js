@@ -139,6 +139,9 @@ test('server: test page and voice token sit behind the secret path', async () =>
     assert.equal(tok.status, 200);
     const { token } = await tok.json();
     assert.equal(token.split('.').length, 3);
+    // Full-hour TTL so a token cannot expire during a demo call.
+    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+    assert.equal(payload.exp - payload.nbf, 3600);
   } finally { await srv.close(); }
 });
 

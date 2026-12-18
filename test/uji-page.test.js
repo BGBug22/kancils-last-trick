@@ -21,6 +21,18 @@ test('uji page: polls /health and enables call only after 200', () => {
   assert.match(html, /if \(res\.ok\) \{[\s\S]*btnPanggil\.disabled = false;/);
 });
 
+test('uji page: stale device cannot paint AccessTokenExpired over a live call', () => {
+  // Leftover Device from an earlier call is destroyed before a new one,
+  // its errors are ignored, token expiry refreshes silently, and the
+  // device is torn down when the call ends (18 Dec 2026 recording bug).
+  assert.match(html, /if \(device\) \{ try \{ device\.destroy\(\); \}/);
+  assert.match(html, /if \(thisDevice !== device\) return;/);
+  assert.match(html, /AccessTokenExpired\|token\.\*expir/);
+  assert.match(html, /on\('tokenWillExpire'/);
+  assert.match(html, /updateToken\(t\)/);
+  assert.match(html, /thisDevice\.destroy\(\); \} catch/);
+});
+
 test('uji page: timeout shows failure message and retry button', () => {
   assert.match(html, /id="coba-lagi"/);
   assert.match(html, /belum bangun juga setelah 3 menit/);

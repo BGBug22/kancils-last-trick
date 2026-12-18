@@ -83,8 +83,25 @@
     try {
       setStatus('Menyiapkan sambungan...');
       const token = await ambilToken();
-      device = new Twilio.Device(token, { codecPreferences: ['opus', 'pcmu'] });
-      device.on('error', (e) => setStatus('Ada kendala: ' + e.message));
+      // Destroy any Device left over from an earlier call: its token
+      // expiring later would otherwise fire an AccessTokenExpired error
+      // that overwrites this call's status mid-conversation.
+      if (device) { try { device.destroy(); } catch (e) { /* already gone */ } }
+      const thisDevice = new Twilio.Device(token, { codecPreferences: ['opus', 'pcmu'] });
+      device = thisDevice;
+      thisDevice.on('error', (e) => {
+        if (thisDevice !== device) return; // stale device, not this call
+        // A token expiring during a live call does not drop the call;
+        // refresh silently instead of painting an error on screen.
+        if (call && /AccessTokenExpired|token.*expir/i.test(e.message || '')) {
+          ambilToken().then((t) => thisDevice.updateToken(t)).catch(() => {});
+          return;
+        }
+        setStatus('Ada kendala: ' + e.message);
+      });
+      thisDevice.on('tokenWillExpire', () => {
+        ambilToken().then((t) => thisDevice.updateToken(t)).catch(() => {});
+      });
       await device.register();
       let wantEn = new URLSearchParams(location.search).get('lang') === 'en';
     const markLang = () => {
@@ -104,6 +121,9 @@
         setStatus('Panggilan selesai. Terima kasih sudah menguji.');
         btnPutus.style.display = 'none';
         btnPanggil.disabled = false;
+        call = null;
+        if (device === thisDevice) device = null;
+        try { thisDevice.destroy(); } catch (e) { /* already gone */ }
       });
       call.on('error', (e) => setStatus('Panggilan gagal: ' + e.message));
     } catch (e) {

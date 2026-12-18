@@ -169,9 +169,14 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
           res.end(voiceSdk);
           return;
         }
+        // Full-hour token: the endpoint already sits behind the secret
+        // path, so a longer TTL adds no exposure, and a 10-minute token
+        // from an earlier call expiring mid-recording painted an
+        // AccessTokenExpired error over a healthy call (18 Dec 2026).
         const { token, identity, expiresAt } = mintVoiceToken({
           accountSid: g.accountSid, apiKeySid: g.apiKeySid,
           apiKeySecret: g.apiKeySecret, outgoingApplicationSid: g.twimlAppSid,
+          ttlSeconds: 3600,
         });
         logger('voice_token_minted', { identity, expiresAt });
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
