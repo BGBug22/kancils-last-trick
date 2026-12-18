@@ -150,7 +150,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 
 All numbers are from this development machine on 2026-12-12, text only, Groq free tier.
 
-- `npm test`: 111 tests, 111 pass, 0 fail (re-run 2026-12-18; mock LLM, no network).
+- `npm test`: 112 tests, 112 pass, 0 fail (re-run 2026-12-18; mock LLM, no network).
 - Caller-intent classifier (`node scripts/intent-accuracy.js`, 2026-12-13). "Before" is the first keyword classifier,
   kept frozen in `corpus/`. Wrong decisions are the misses that would wrongly end or advance the story.
   - Development corpus (written alongside the rules): Indonesian 46/74 → 74/74, English 34/50 → 50/50.

@@ -54,3 +54,24 @@ export function refusalTwiml(message = 'Maaf, Kancil sedang tidak bisa menerima 
     '',
   ].join('\n');
 }
+
+/**
+ * Bilingual DTMF language menu for PSTN callers (no lang parameter).
+ * Press 1 = English, 2 = Bahasa Indonesia. The choice (Digits) is POSTed
+ * to actionUrl; on timeout Twilio falls through to the Redirect, which
+ * POSTs to the same endpoint with no Digits = English default for judges.
+ */
+export function languageMenuTwiml(actionUrl) {
+  if (!actionUrl) throw new TypeError('actionUrl is required');
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<Response>',
+    `  <Gather action="${esc(actionUrl)}" method="POST" numDigits="1" timeout="5">`,
+    '    <Say language="en-US">Press 1 for English.</Say>',
+    '    <Say language="id-ID">Tekan 2 untuk Bahasa Indonesia.</Say>',
+    '  </Gather>',
+    `  <Redirect method="POST">${esc(actionUrl)}</Redirect>`,
+    '</Response>',
+    '',
+  ].join('\n');
+}

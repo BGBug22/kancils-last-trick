@@ -111,7 +111,8 @@ async function guardedServer(extraGuards = {}) {
 test('server: unsigned /twiml POST is 403, correctly signed POST returns relay TwiML', async () => {
   const srv = await guardedServer();
   try {
-    const body = new URLSearchParams({ CallSid: 'CA123', From: 'client:bagus-uji' });
+    // Browser test calls send lang and skip the PSTN language menu.
+    const body = new URLSearchParams({ CallSid: 'CA123', From: 'client:bagus-uji', lang: 'id' });
     const unsigned = await fetch(`${srv.base}/twiml`, { method: 'POST', body });
     assert.equal(unsigned.status, 403);
 
@@ -185,4 +186,57 @@ test('server: kill switch refuses TwiML calls and REQUIRE_GUARDS refuses unguard
     startServer({ port: 0, llm: new MockLLM(), guards: { requireGuards: true } }),
     /refusing to start unguarded/,
   );
+});
+
+test('server: PSTN /twiml without lang gets DTMF menu, /twiml/lang picks the language', async () => {
+  const srv = await guardedServer();
+  const post = async (path, fields, signPath = path) => {
+    const body = new URLSearchParams(fields);
+    const signature = twilioSignature(AUTH, `https://example.com${signPath}`, Object.fromEntries(body));
+    const res = await fetch(`${srv.base}${path}`, {
+      method: 'POST', body, headers: { 'X-Twilio-Signature': signature },
+    });
+    return { status: res.status, xml: await res.text() };
+  };
+  try {
+    // No lang parameter = PSTN: bilingual Gather menu, action on /twiml/lang.
+    const menu = await post('/twiml', { CallSid: 'CA123', From: '+15551234567' });
+    assert.equal(menu.status, 200);
+    assert.match(menu.xml, /<Gather action="https:\/\/example\.com\/twiml\/lang" method="POST" numDigits="1" timeout="5">/);
+    assert.match(menu.xml, /Press 1 for English/);
+    assert.match(menu.xml, /Tekan 2 untuk Bahasa Indonesia/);
+    assert.match(menu.xml, /<Redirect method="POST">https:\/\/example\.com\/twiml\/lang<\/Redirect>/);
+    assert.doesNotMatch(menu.xml, /ConversationRelay/);
+
+    // Press 1 -> English relay with the English voice.
+    const en = await post('/twiml/lang', { CallSid: 'CA123', Digits: '1' });
+    assert.match(en.xml, /ConversationRelay/);
+    assert.match(en.xml, /language="en-US"/);
+    assert.match(en.xml, /<Parameter name="lang" value="en"\/>/);
+
+    // Press 2 -> Indonesian relay (Kira voice, id-ID).
+    const id = await post('/twiml/lang', { CallSid: 'CA123', Digits: '2' });
+    assert.match(id.xml, /language="id-ID"/);
+    assert.match(id.xml, /<Parameter name="lang" value="id"\/>/);
+
+    // Timeout (Redirect, no Digits) and stray digits default to English.
+    const timeout = await post('/twiml/lang', { CallSid: 'CA123' });
+    assert.match(timeout.xml, /language="en-US"/);
+    const stray = await post('/twiml/lang', { CallSid: 'CA123', Digits: '9' });
+    assert.match(stray.xml, /language="en-US"/);
+
+    // Signature must cover the exact endpoint path: signing /twiml does
+    // not authorize /twiml/lang, and unsigned menu posts are refused.
+    const wrongPath = await post('/twiml/lang', { CallSid: 'CA123', Digits: '2' }, '/twiml');
+    assert.equal(wrongPath.status, 403);
+    const unsigned = await fetch(`${srv.base}/twiml/lang`, {
+      method: 'POST', body: new URLSearchParams({ Digits: '2' }),
+    });
+    assert.equal(unsigned.status, 403);
+
+    // Browser calls with lang=en still go straight to the English relay.
+    const browser = await post('/twiml', { CallSid: 'CA123', From: 'client:bagus-uji', lang: 'en' });
+    assert.doesNotMatch(browser.xml, /<Gather/);
+    assert.match(browser.xml, /language="en-US"/);
+  } finally { await srv.close(); }
 });

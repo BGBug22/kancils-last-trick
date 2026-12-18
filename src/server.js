@@ -1,6 +1,9 @@
 // HTTP + WebSocket server for "Kancil's Last Trick".
 // - WS /ws/<WS_TOKEN>          Conversation Relay socket (secret path token)
-// - POST /twiml                 TwiML webhook, X-Twilio-Signature validated
+// - POST /twiml                 TwiML webhook, X-Twilio-Signature validated;
+//                               browser calls (lang param) go straight to the
+//                               relay, PSTN calls get a DTMF language menu
+// - POST /twiml/lang            menu choice (Digits) -> relay in that language
 // - GET /uji/<WS_TOKEN>         browser test-call page (Voice SDK)
 // - GET /uji/<WS_TOKEN>/voice-token  short-lived Voice SDK access token
 // - GET /health
@@ -22,7 +25,7 @@ import { CallerMemory } from './memory.js';
 import { MockLLM } from './llm/mock.js';
 import { GroqLLM } from './llm/groq.js';
 import { validateTwilioSignature, tokenMatches, CallLimiter } from './security.js';
-import { conversationRelayTwiml, refusalTwiml } from './twiml.js';
+import { conversationRelayTwiml, languageMenuTwiml, refusalTwiml } from './twiml.js';
 import { mintVoiceToken } from './voice-token.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -109,17 +112,19 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         return;
       }
 
-      if (path === '/twiml' && req.method === 'POST') {
+      if ((path === '/twiml' || path === '/twiml/lang') && req.method === 'POST') {
         const params = Object.fromEntries(new URLSearchParams(await readBody(req)));
         if (g.authToken) {
+          // Twilio signs the exact webhook URL, so each endpoint validates
+          // against its own public path (menu action included).
           const ok = validateTwilioSignature({
             authToken: g.authToken,
-            url: publicUrl(req, '/twiml'),
+            url: publicUrl(req, path),
             params,
             signature: req.headers['x-twilio-signature'],
           });
           if (!ok) {
-            logger('twiml_rejected', { reason: 'bad_signature' });
+            logger('twiml_rejected', { reason: 'bad_signature', path });
             res.writeHead(403, { 'Content-Type': 'text/plain' });
             res.end('forbidden');
             return;
@@ -131,10 +136,22 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
           res.end(refusalTwiml());
           return;
         }
+        // PSTN callers arrive without a lang parameter: offer the DTMF
+        // language menu first. Browser test calls always send lang (en/id)
+        // and skip straight to the relay, unchanged.
+        if (path === '/twiml' && params.lang === undefined) {
+          res.writeHead(200, { 'Content-Type': 'text/xml' });
+          res.end(languageMenuTwiml(publicUrl(req, '/twiml/lang')));
+          return;
+        }
+        // Menu choice: 2 = Bahasa Indonesia; 1, timeout (no Digits) and
+        // anything else default to English for judges.
+        const wantEn = path === '/twiml/lang'
+          ? String(params.Digits ?? '') !== '2'
+          : String(params.lang ?? '').toLowerCase().startsWith('en');
         const wsBase = publicUrl(req, '').replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
         const wsUrl = `${wsBase}/ws${g.wsToken ? `/${g.wsToken}` : ''}`;
         res.writeHead(200, { 'Content-Type': 'text/xml' });
-        const wantEn = String(params.lang ?? '').toLowerCase().startsWith('en');
         res.end(conversationRelayTwiml({
           wsUrl,
           lang: wantEn ? 'en-US' : g.lang,
