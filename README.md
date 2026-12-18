@@ -7,9 +7,11 @@ Indonesian folklore, by the leg. He has a few minutes and a handful of tricks to
 your jaws. Fall for one and he escapes. Refuse them all and you win. Call again and he remembers you,
 and he will not try the tricks that already failed on you.
 
-**Status: live and callable.** The brain runs on a small Node server; a browser test page
-(Twilio Voice JavaScript SDK) places a real Conversation Relay call to it. Tested end to end
-by voice in Indonesian and by simulator in English. See [Honest limits](#honest-limits).
+**Status: live and callable in the browser.** The brain runs on a small Node server; a browser
+test page (Twilio Voice JavaScript SDK) places a real Conversation Relay call to it. Tested end
+to end by voice in Indonesian, and in English by simulator with the same ID/EN selector on the
+call page. A public phone number for judges is planned for mid/late January 2027 and is not
+connected yet. See [Honest limits](#honest-limits).
 
 ## Features
 
@@ -22,8 +24,9 @@ by voice in Indonesian and by simulator in English. See [Honest limits](#honest-
   trick continues, and he never parrots the caller's sentence back.
 - **Barge-in.** `interruptible="any"`: talk over him and he panics and changes tactic.
 - **Deterministic rules, LLM voice.** A small game engine decides fall/resist/neutral from
-  the caller's words; the LLM (Groq `openai/gpt-oss-20b`) only performs the line. Scripted
-  fallbacks keep the call alive if the LLM fails.
+  the caller's words; the LLM only performs the line. Groq models fall back per model on
+  HTTP 429 (`openai/gpt-oss-20b` → `openai/gpt-oss-120b` → `qwen/qwen3.8-27b`), and scripted
+  lines keep the call alive if every model fails.
 - **Memory.** Returning callers are remembered by hashed identity; failed tricks are not
   repeated on them.
 - **Guarded test page.** The browser call page sits behind a secret path token, TwiML
@@ -64,7 +67,9 @@ synthesized voice drop words mid-reply in live testing.
 | Tests | `test/*.test.js` | `node:test`, no network. |
 | Labelled utterances | `corpus/` | Intent corpora and the frozen old classifier used for before/after numbers. |
 
-The only runtime dependency is [`ws`](https://github.com/websockets/ws).
+Runtime dependencies are [`ws`](https://github.com/websockets/ws) and
+[`@twilio/voice-sdk`](https://www.npmjs.com/package/@twilio/voice-sdk) (served to the browser
+test page).
 
 ## How the game works
 
@@ -116,7 +121,12 @@ node scripts/measure-groq.js openai/gpt-oss-20b 5 '{"reasoning_effort":"low","ma
 ```
 
 Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_LANG` (`en`),
-`LLM_MODE=mock`, `GROQ_MODEL`.
+`LLM_MODE=mock`, `GROQ_MODEL`, `GROQ_API_KEY`. The guarded live deployment additionally uses
+`REQUIRE_GUARDS`, `WS_TOKEN`, `PUBLIC_BASE_URL`, `TWILIO_AUTH_TOKEN`, `TWILIO_ACCOUNT_SID`,
+`TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID`, and optionally
+`TWILIO_VOICE_ID`, `CALL_LANG`, `MAX_CALL_MS`, `MAX_CALLS_PER_HOUR`, `KILL_SWITCH`.
+See `.env.example` for names only; never commit real values. The mock and simulator path above
+needs no Twilio or Groq account.
 
 ### The Groq key
 
@@ -132,7 +142,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 - Handled inbound: `setup`, `prompt` (only acted on when `last` is true), `interrupt`
   (`utteranceUntilInterrupt`, `durationUntilInterruptMs`), `dtmf`, `error`. `info` is accepted and ignored.
 - Sent outbound: `text` (`token`, `last`, optional `lang`) and `end` (`handoffData` as a JSON string). Nothing else.
-- One `text` message per sentence, the final sentence of a reply has `last: true`.
+- Each reply is buffered and sent as one `text` message with `last: true` (see Architecture).
 - `test/protocol.test.js` checks the parser against the sample payloads in the docs and checks that
   outbound messages carry no undocumented fields.
 
@@ -140,7 +150,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 
 All numbers are from this development machine on 2026-12-12, text only, Groq free tier.
 
-- `npm test`: 91 tests, 91 pass, 0 fail (2026-12-13).
+- `npm test`: 111 tests, 111 pass, 0 fail (re-run 2026-12-18; mock LLM, no network).
 - Caller-intent classifier (`node scripts/intent-accuracy.js`, 2026-12-13). "Before" is the first keyword classifier,
   kept frozen in `corpus/`. Wrong decisions are the misses that would wrongly end or advance the story.
   - Development corpus (written alongside the rules): Indonesian 46/74 → 74/74, English 34/50 → 50/50.
@@ -162,28 +172,30 @@ All numbers are from this development machine on 2026-12-12, text only, Groq fre
 
 ## Honest limits
 
-Not done and not tested yet:
-
-- **No real phone call.** Nothing here has been connected to Twilio. There is no TwiML, phone number or hosting.
-- **No `X-Twilio-Signature` validation.** The docs require it. It must be added before the server is exposed.
-- **Speech latency is unknown.** The numbers above are LLM only. Speech-to-text, text-to-speech and the phone network add to it.
-- **Indonesian voice quality is unknown.** The Twilio docs list `id-ID` in the default voice table
-  (ElevenLabs for speech, Deepgram `nova-3-general` for transcription), but it has not been heard or tested.
-- **Indonesian wording has only been read, never heard.** After the 2026-12-13 rewrite the 15 new real replies use "aku" only
-  and state the tree-root trick clearly, but the model still copies the example line closely and sometimes strings a long
-  sentence together with commas.
-- **Indonesian panic with the real LLM was not re-proven** after the 2026-12-13 detail pass: Groq answered
-  HTTP 429 before the panicked replies, so those were scripted lines. The English panicked replies were re-proven
-  in `transcripts/groq-resist-en-v3.txt` (read, not heard).
-- **Silence handling is a design guess.** The 25 second idle nudge and empty-transcript handling have not been
-  verified against Conversation Relay, which may report silence differently.
-- **`end` timing.** The server waits about 70 ms per character of the last line before sending `end`. How Conversation Relay
-  treats `end` while speech is still playing has not been verified.
+- **No public phone number yet.** Live calls so far are browser calls through the guarded test
+  page. A US number for judges is planned for mid/late January 2027; until then PSTN behaviour
+  (ringing, withheld caller ID, carrier audio) is untested.
+- **English is simulator-tested, Indonesian is voice-tested.** The ID/EN selector is on the call
+  page, but a full live English voice call still needs its own end-to-end check before judging.
+- **Voice can stutter on a weak mobile signal.** In live Indonesian testing the conversation and
+  tone were rated right, with occasional signal-like drops between phrases. Replies are already
+  buffered into one text token; the remaining drops appear network-side and are not fully solved.
+- **Speech latency is only partly measured.** The numbers above are LLM only. Speech-to-text,
+  text-to-speech and the network add to them, and no end-to-end latency budget has been measured.
+- **Intent detection is keyword based** and will misread sarcasm, long sentences and unusual
+  wording. A refusal always wins over a stray "okay", by design.
+- **Memory is one JSON file** written synchronously, and on the current host its disk is not
+  guaranteed across redeploys. Fine for a demo, not for many simultaneous calls; returning-caller
+  memory may reset after a redeploy.
+- **Groq free-tier limits are real.** Per-model fallback on HTTP 429 plus scripted lines keep a
+  call alive, but a long judging session could still exhaust the free quota and fall back to
+  scripted lines more often.
+- **Silence and `end` timing are partly verified.** The 25 second idle nudge, empty-transcript
+  handling and the wait before sending `end` work in live browser calls, but their exact
+  behaviour under every Conversation Relay edge case is not proven.
 - **`lang` on text tokens** is off by default (`emitLang`). Untested against Twilio.
-- **Withheld caller ID.** Which value Twilio sends in `from` for a hidden number has not been verified; such callers simply get no memory.
-- **Intent detection is keyword based** and will misread sarcasm, long sentences and unusual wording.
-- **Memory is one JSON file** written synchronously. Fine for a demo, not for many simultaneous calls.
-- **Groq free-tier limits** were not reached in testing and are not handled beyond "stop calling and use scripted lines" after an HTTP 429.
+- **Withheld caller ID.** Which value Twilio sends in `from` for a hidden number has not been
+  verified; such callers simply get no memory.
 
 ## License
 
