@@ -133,11 +133,38 @@
   btnCobaLagi.addEventListener('click', tungguServerSiap);
   tungguServerSiap();
 
+  // Per-browser caller identity (audit #2): a random juri_<16 hex> id so
+  // Kancil's memory and the hourly quota belong to this browser alone, not
+  // to every judge together. Persisted in localStorage; if storage is
+  // denied the id simply lives as long as this page stays open.
+  const CALLER_ID_KEY = 'kancil-caller-id';
+  const CALLER_ID_RE = /^juri_[0-9a-f]{16}$/;
+  const newCallerId = () => {
+    const bytes = new Uint8Array(8);
+    crypto.getRandomValues(bytes);
+    return 'juri_' + [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  };
+  const storeCallerId = (id) => { try { localStorage.setItem(CALLER_ID_KEY, id); } catch (e) { /* temporary id */ } };
+  let callerId = null;
+  try {
+    const saved = localStorage.getItem(CALLER_ID_KEY);
+    if (saved && CALLER_ID_RE.test(saved)) callerId = saved;
+  } catch (e) { /* storage denied: fall through to a temporary id */ }
+  if (!callerId) { callerId = newCallerId(); storeCallerId(callerId); }
+
   async function ambilToken() {
     // Same secret path as this page: /uji/<token> -> /uji/<token>/voice-token
-    const res = await fetch(location.pathname.replace(/\/?$/, '') + '/voice-token');
+    // The identity rides along so the token grant names this browser; a
+    // mid-call refresh reuses the same id. If the server ever replaced it,
+    // adopt its answer so the next refresh still matches this call.
+    const res = await fetch(location.pathname.replace(/\/?$/, '') + '/voice-token?identity=' + encodeURIComponent(callerId));
     if (!res.ok) throw new Error('token gagal: ' + res.status);
-    return (await res.json()).token;
+    const data = await res.json();
+    if (data.identity && CALLER_ID_RE.test(data.identity) && data.identity !== callerId) {
+      callerId = data.identity;
+      storeCallerId(callerId);
+    }
+    return data.token;
   }
 
   btnPanggil.addEventListener('click', async () => {

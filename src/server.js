@@ -60,6 +60,7 @@ export function configFromEnv(env = process.env) {
     requireGuards: env.REQUIRE_GUARDS === '1',
     maxCallMs: Number(env.MAX_CALL_MS ?? MAX_CALL_MS),
     maxPerCallerPerHour: Number(env.MAX_CALLS_PER_HOUR ?? 6),
+    maxGlobalPerHour: Number(env.MAX_GLOBAL_CALLS_PER_HOUR ?? 20),
   };
 }
 
@@ -93,7 +94,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
     baseLogger(event, data);
   };
   const sessions = new Set();
-  const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 1, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6 });
+  const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 1, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6, maxGlobalPerHour: g.maxGlobalPerHour ?? 20 });
   limiter.setKillSwitch(Boolean(g.killSwitch));
   const testPage = readFileSync(join(ROOT, 'public', 'uji.html'), 'utf8');
   const voiceSdk = readFileSync(join(ROOT, 'node_modules', '@twilio', 'voice-sdk', 'dist', 'twilio.min.js'));
@@ -190,9 +191,13 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         // path, so a longer TTL adds no exposure, and a 10-minute token
         // from an earlier call expiring mid-recording painted an
         // AccessTokenExpired error over a healthy call (18 Dec 2026).
+        // Per-browser caller identity (audit #2): the page sends its random
+        // juri_<16 hex> id; mintVoiceToken strictly validates it and swaps
+        // anything empty/invalid for a fresh server-made id.
         const { token, identity, expiresAt } = mintVoiceToken({
           accountSid: g.accountSid, apiKeySid: g.apiKeySid,
           apiKeySecret: g.apiKeySecret, outgoingApplicationSid: g.twimlAppSid,
+          identity: url.searchParams.get('identity') ?? undefined,
           ttlSeconds: 3600,
         });
         logger('voice_token_minted', { identity, expiresAt });

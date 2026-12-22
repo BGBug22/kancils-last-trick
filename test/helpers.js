@@ -16,7 +16,7 @@ export async function mockServer({ llm = new MockLLM({ chunkDelayMs: 2 }), dataD
     // Production allows 1 concurrent call; tests run calls back-to-back on
     // loopback and must not trip the balance guards. Guard behaviour itself
     // is covered in test/security.test.js with production limits.
-    guards: { maxConcurrent: 4, maxPerCallerPerHour: 1000 },
+    guards: { maxConcurrent: 4, maxPerCallerPerHour: 1000, maxGlobalPerHour: 1000 },
     log: (event, data) => logs.push({ event, ...data }),
   });
   return { ...srv, url: `ws://127.0.0.1:${srv.port}/ws`, logs, dataDir };

@@ -124,7 +124,8 @@ Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_
 `LLM_MODE=mock`, `GROQ_MODEL`, `GROQ_API_KEY`. The guarded live deployment additionally uses
 `REQUIRE_GUARDS`, `WS_TOKEN`, `PUBLIC_BASE_URL`, `TWILIO_AUTH_TOKEN`, `TWILIO_ACCOUNT_SID`,
 `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID`, and optionally
-`TWILIO_VOICE_ID`, `CALL_LANG`, `MAX_CALL_MS`, `MAX_CALLS_PER_HOUR`, `KILL_SWITCH`.
+`TWILIO_VOICE_ID`, `CALL_LANG`, `MAX_CALL_MS`, `MAX_CALLS_PER_HOUR` (per caller, default 6),
+`MAX_GLOBAL_CALLS_PER_HOUR` (all callers together, default 20), `KILL_SWITCH`.
 See `.env.example` for names only; never commit real values. The mock and simulator path above
 needs no Twilio or Groq account.
 

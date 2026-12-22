@@ -60,6 +60,8 @@ async function loadPage(search = '') {
     fetch: async (url) => url === '/health'
       ? { ok: true, json: async () => ({ ok: true }) }
       : { ok: true, json: async () => ({ token: 'fake-token' }) },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    crypto: { getRandomValues: (arr) => arr.fill(7) },
     Twilio: { Device: FakeDevice },
   };
   vm.createContext(sandbox);

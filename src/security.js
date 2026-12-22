@@ -38,17 +38,21 @@ export function tokenMatches(expected, given) {
  * Call limits that protect the $25 balance:
  * - at most `maxConcurrent` calls at once (default 1),
  * - at most `maxPerCallerPerHour` call starts per caller key per rolling hour,
+ * - at most `maxGlobalPerHour` call starts across ALL callers per rolling
+ *   hour (default 20), so rotating browser identities cannot dodge the cap,
  * - a kill switch that refuses every new call.
  * Max call duration is enforced by the server with a timer (see server.js).
  */
 export class CallLimiter {
-  constructor({ maxConcurrent = 1, maxPerCallerPerHour = 6, windowMs = 3_600_000, now = Date.now } = {}) {
+  constructor({ maxConcurrent = 1, maxPerCallerPerHour = 6, maxGlobalPerHour = 20, windowMs = 3_600_000, now = Date.now } = {}) {
     this.maxConcurrent = maxConcurrent;
     this.maxPerCallerPerHour = maxPerCallerPerHour;
+    this.maxGlobalPerHour = maxGlobalPerHour;
     this.windowMs = windowMs;
     this.now = now;
     this.active = 0;
     this.starts = new Map(); // callerKey -> [timestamps]
+    this.globalStarts = []; // [timestamps] across every caller
     this.killed = false;
   }
 
@@ -67,8 +71,14 @@ export class CallLimiter {
       this.starts.set(callerKey, recent);
       return { ok: false, reason: 'hourly_limit' };
     }
+    this.globalStarts = this.globalStarts.filter((ts) => t - ts < this.windowMs);
+    if (this.globalStarts.length >= this.maxGlobalPerHour) {
+      this.starts.set(callerKey, recent);
+      return { ok: false, reason: 'global_hourly_limit' };
+    }
     recent.push(t);
     this.starts.set(callerKey, recent);
+    this.globalStarts.push(t);
     return { ok: true };
   }
 
