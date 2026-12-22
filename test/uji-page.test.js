@@ -10,7 +10,7 @@ const html = readFileSync(
 );
 
 test('uji page: call button starts disabled while server wakes', () => {
-  assert.match(html, /<button id="panggil" disabled>Panggil Kancil<\/button>/);
+  assert.match(html, /<button id="panggil" disabled>Call Kancil<\/button>/);
   assert.match(html, /Menyiapkan\/Membangunkan Kancil\.\.\./);
 });
 

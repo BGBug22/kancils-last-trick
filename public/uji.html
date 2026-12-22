@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Uji Telepon Kancil</title>
+<title>Call Kancil</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; text-align: center; background: #10241a; color: #eef7f0; }
   h1 { font-size: 24px; }
@@ -18,17 +18,17 @@
 </style>
 </head>
 <body>
-<h1>Telepon Si Kancil</h1>
-<p>Kamu jadi Pak Buaya. Kancil akan berusaha menipumu supaya dilepas.<br>Jangan tertipu, ya.</p>
-<p id="status">Menyiapkan/Membangunkan Kancil...</p>
+<h1 id="judul">Call Kancil</h1>
+<p id="intro">You are Pak Buaya, the crocodile. Kancil will try to trick you into letting him go.<br>Do not fall for it.</p>
+<p id="status">Waking Kancil up...</p>
 <div>
   <button id="lang-id" type="button">Indonesia</button>
   <button id="lang-en" type="button">English</button>
 </div>
-<button id="panggil" disabled>Panggil Kancil</button>
-<button id="putus">Putuskan</button>
-<button id="coba-lagi" style="display:none">Coba Lagi</button>
-<p class="catatan">Panggilan dibatasi paling lama lima menit. Suara Bahasa Indonesia.</p>
+<button id="panggil" disabled>Call Kancil</button>
+<button id="putus">Hang up</button>
+<button id="coba-lagi" style="display:none">Try again</button>
+<p class="catatan" id="catatan">Calls are limited to five minutes. English voice.</p>
 <!-- Twilio Voice JavaScript SDK 2.x is not hosted on a CDN; it is served
      from this server's own @twilio/voice-sdk dependency, behind the same
      token path as this page. -->
@@ -43,7 +43,69 @@
   const btnCobaLagi = document.getElementById('coba-lagi');
   let device = null;
   let call = null;
-  const setStatus = (t) => { statusEl.textContent = t; };
+
+  // Language choice lives outside the call handler: active from page open,
+  // English by default for judges, ?lang=id opens in Indonesian, and the
+  // choice survives between calls. Buttons lock while a call is live.
+  const STR = {
+    en: {
+      title: 'Call Kancil',
+      intro: 'You are Pak Buaya, the crocodile. Kancil will try to trick you into letting him go.<br>Do not fall for it.',
+      waking: 'Waking Kancil up...',
+      ready: 'Ready. Press the green button, then allow the microphone.',
+      wakeFail: 'Kancil did not wake up after 3 minutes. Check your connection, then try again.',
+      connecting: 'Connecting...',
+      connected: 'Connected. Listen to Kancil, then speak as Pak Buaya.',
+      ended: 'Call ended. Thank you for testing.',
+      trouble: 'Something went wrong: ',
+      callFail: 'Call failed: ',
+      cannot: 'Could not connect: ',
+      call: 'Call Kancil', hangup: 'Hang up', retry: 'Try again',
+      note: 'Calls are limited to five minutes. English voice.',
+    },
+    id: {
+      title: 'Telepon Si Kancil',
+      intro: 'Kamu jadi Pak Buaya. Kancil akan berusaha menipumu supaya dilepas.<br>Jangan tertipu, ya.',
+      waking: 'Menyiapkan/Membangunkan Kancil...',
+      ready: 'Siap. Tekan tombol hijau, lalu izinkan mikrofon.',
+      wakeFail: 'Kancil belum bangun juga setelah 3 menit. Periksa koneksi, lalu coba lagi.',
+      connecting: 'Menyiapkan sambungan...',
+      connected: 'Tersambung. Dengarkan Kancil, lalu bicara sebagai Pak Buaya.',
+      ended: 'Panggilan selesai. Terima kasih sudah menguji.',
+      trouble: 'Ada kendala: ',
+      callFail: 'Panggilan gagal: ',
+      cannot: 'Tidak bisa menyambung: ',
+      call: 'Panggil Kancil', hangup: 'Putuskan', retry: 'Coba Lagi',
+      note: 'Panggilan dibatasi paling lama lima menit. Suara Bahasa Indonesia.',
+    },
+  };
+  let wantEn = new URLSearchParams(location.search).get('lang') !== 'id';
+  let statusKey = 'waking';
+  let statusArg = '';
+  const lang = () => (wantEn ? 'en' : 'id');
+  const setStatus = (key, arg = '') => {
+    statusKey = key; statusArg = arg;
+    statusEl.textContent = STR[lang()][key] + arg;
+  };
+  const btnLangId = document.getElementById('lang-id');
+  const btnLangEn = document.getElementById('lang-en');
+  const markLang = () => {
+    const t = STR[lang()];
+    document.documentElement.lang = lang();
+    document.getElementById('judul').textContent = t.title;
+    document.getElementById('intro').innerHTML = t.intro;
+    document.getElementById('catatan').textContent = t.note;
+    btnPanggil.textContent = t.call;
+    btnPutus.textContent = t.hangup;
+    btnCobaLagi.textContent = t.retry;
+    btnLangId.style.outline = wantEn ? '' : '3px solid #2e7d32';
+    btnLangEn.style.outline = wantEn ? '3px solid #2e7d32' : '';
+    statusEl.textContent = t[statusKey] + statusArg;
+  };
+  btnLangId.onclick = () => { wantEn = false; markLang(); };
+  btnLangEn.onclick = () => { wantEn = true; markLang(); };
+  const lockLang = (locked) => { btnLangId.disabled = locked; btnLangEn.disabled = locked; };
+  markLang();
 
   // Hosting gratis bisa tidur; bangunkan server dulu lewat /health dan
   // aktifkan tombol panggil hanya setelah server menjawab 200.
@@ -52,20 +114,20 @@
   async function tungguServerSiap() {
     btnPanggil.disabled = true;
     btnCobaLagi.style.display = 'none';
-    setStatus('Menyiapkan/Membangunkan Kancil...');
+    setStatus('waking');
     const mulai = Date.now();
     while (Date.now() - mulai < HEALTH_TIMEOUT_MS) {
       try {
         const res = await fetch('/health', { cache: 'no-store' });
         if (res.ok) {
-          setStatus('Siap. Tekan tombol hijau, lalu izinkan mikrofon.');
+          setStatus('ready');
           btnPanggil.disabled = false;
           return;
         }
       } catch (e) { /* server masih bangun, coba lagi */ }
       await new Promise((r) => setTimeout(r, HEALTH_INTERVAL_MS));
     }
-    setStatus('Kancil belum bangun juga setelah 3 menit. Periksa koneksi, lalu coba lagi.');
+    setStatus('wakeFail');
     btnCobaLagi.style.display = 'inline-block';
   }
   btnCobaLagi.addEventListener('click', tungguServerSiap);
@@ -80,8 +142,9 @@
 
   btnPanggil.addEventListener('click', async () => {
     btnPanggil.disabled = true;
+    lockLang(true);
     try {
-      setStatus('Menyiapkan sambungan...');
+      setStatus('connecting');
       const token = await ambilToken();
       // Destroy any Device left over from an earlier call: its token
       // expiring later would otherwise fire an AccessTokenExpired error
@@ -97,38 +160,31 @@
           ambilToken().then((t) => thisDevice.updateToken(t)).catch(() => {});
           return;
         }
-        setStatus('Ada kendala: ' + e.message);
+        setStatus('trouble', e.message);
       });
       thisDevice.on('tokenWillExpire', () => {
         ambilToken().then((t) => thisDevice.updateToken(t)).catch(() => {});
       });
       await device.register();
-      let wantEn = new URLSearchParams(location.search).get('lang') === 'en';
-    const markLang = () => {
-      document.getElementById('lang-id').style.outline = wantEn ? '' : '3px solid #2e7d32';
-      document.getElementById('lang-en').style.outline = wantEn ? '3px solid #2e7d32' : '';
-      document.getElementById('panggil').textContent = wantEn ? 'Call Kancil' : 'Panggil Kancil';
-    };
-    document.getElementById('lang-id').onclick = () => { wantEn = false; markLang(); };
-    document.getElementById('lang-en').onclick = () => { wantEn = true; markLang(); };
-    markLang();
       call = await device.connect({ params: { lang: wantEn ? 'en' : 'id' } });
       call.on('accept', () => {
-        setStatus('Tersambung. Dengarkan Kancil, lalu bicara sebagai Pak Buaya.');
+        setStatus('connected');
         btnPutus.style.display = 'inline-block';
       });
       call.on('disconnect', () => {
-        setStatus('Panggilan selesai. Terima kasih sudah menguji.');
+        setStatus('ended');
         btnPutus.style.display = 'none';
         btnPanggil.disabled = false;
+        lockLang(false);
         call = null;
         if (device === thisDevice) device = null;
         try { thisDevice.destroy(); } catch (e) { /* already gone */ }
       });
-      call.on('error', (e) => setStatus('Panggilan gagal: ' + e.message));
+      call.on('error', (e) => { setStatus('callFail', e.message); lockLang(false); });
     } catch (e) {
-      setStatus('Tidak bisa menyambung: ' + e.message);
+      setStatus('cannot', e.message);
       btnPanggil.disabled = false;
+      lockLang(false);
     }
   });
 
