@@ -30,8 +30,9 @@ connected yet. See [Honest limits](#honest-limits).
 - **Memory.** Returning callers are remembered by hashed identity; failed tricks are not
   repeated on them.
 - **Guarded test page.** The browser call page sits behind a secret path token, TwiML
-  requests are signature-checked, and calls are capped (1 concurrent, 5 minutes,
-  6 per caller per hour, kill switch).
+  requests are signature-checked, and calls are capped (3 concurrent, 5 minutes,
+  6 per caller per hour, 20 per hour and 25 per day across all callers, kill switch;
+  refused callers hear a spoken busy/limit message in their chosen language).
 
 ## Architecture
 
@@ -125,7 +126,9 @@ Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_
 `REQUIRE_GUARDS`, `WS_TOKEN`, `PUBLIC_BASE_URL`, `TWILIO_AUTH_TOKEN`, `TWILIO_ACCOUNT_SID`,
 `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID`, and optionally
 `TWILIO_VOICE_ID`, `CALL_LANG`, `MAX_CALL_MS`, `MAX_CALLS_PER_HOUR` (per caller, default 6),
-`MAX_GLOBAL_CALLS_PER_HOUR` (all callers together, default 20), `KILL_SWITCH`.
+`MAX_GLOBAL_CALLS_PER_HOUR` (all callers together, default 20),
+`MAX_CONCURRENT_CALLS` (default 3), `MAX_CALLS_PER_DAY` (all callers, rolling 24h,
+default 25), `KILL_SWITCH`.
 See `.env.example` for names only; never commit real values. The mock and simulator path above
 needs no Twilio or Groq account.
 

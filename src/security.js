@@ -36,49 +36,75 @@ export function tokenMatches(expected, given) {
 
 /**
  * Call limits that protect the $25 balance:
- * - at most `maxConcurrent` calls at once (default 1),
+ * - at most `maxConcurrent` calls at once (default 3),
  * - at most `maxPerCallerPerHour` call starts per caller key per rolling hour,
  * - at most `maxGlobalPerHour` call starts across ALL callers per rolling
  *   hour (default 20), so rotating browser identities cannot dodge the cap,
+ * - at most `maxGlobalPerDay` call starts across ALL callers per rolling
+ *   24 hours (default 25),
  * - a kill switch that refuses every new call.
  * Max call duration is enforced by the server with a timer (see server.js).
  */
 export class CallLimiter {
-  constructor({ maxConcurrent = 1, maxPerCallerPerHour = 6, maxGlobalPerHour = 20, windowMs = 3_600_000, now = Date.now } = {}) {
+  constructor({ maxConcurrent = 3, maxPerCallerPerHour = 6, maxGlobalPerHour = 20, maxGlobalPerDay = 25, windowMs = 3_600_000, dayWindowMs = 24 * 3_600_000, now = Date.now } = {}) {
     this.maxConcurrent = maxConcurrent;
     this.maxPerCallerPerHour = maxPerCallerPerHour;
     this.maxGlobalPerHour = maxGlobalPerHour;
+    this.maxGlobalPerDay = maxGlobalPerDay;
     this.windowMs = windowMs;
+    this.dayWindowMs = dayWindowMs;
     this.now = now;
     this.active = 0;
     this.starts = new Map(); // callerKey -> [timestamps]
-    this.globalStarts = []; // [timestamps] across every caller
+    this.globalStarts = []; // [timestamps] across every caller, rolling hour
+    this.dailyStarts = []; // [timestamps] across every caller, rolling 24h
     this.killed = false;
   }
 
   setKillSwitch(on) { this.killed = Boolean(on); }
 
+  _recent(list, t, windowMs) { return list.filter((ts) => t - ts < windowMs); }
+
   /**
-   * Hourly cap per caller identity (the setup message's `from`), checked when
-   * the call identifies itself. Relay connections arrive from Twilio's IPs,
-   * so keying this on the socket address would punish every caller together.
+   * Check every limit WITHOUT consuming quota. The /twiml webhook peeks
+   * before opening the relay so a refused caller hears a spoken message;
+   * the start is recorded once, when the WebSocket setup identifies itself.
+   */
+  peek(callerKey = 'unknown') {
+    if (this.killed) return { ok: false, reason: 'kill_switch' };
+    if (this.active >= this.maxConcurrent) return { ok: false, reason: 'concurrent_limit' };
+    const t = this.now();
+    if (this._recent(this.starts.get(callerKey) ?? [], t, this.windowMs).length >= this.maxPerCallerPerHour) {
+      return { ok: false, reason: 'hourly_limit' };
+    }
+    if (this._recent(this.globalStarts, t, this.windowMs).length >= this.maxGlobalPerHour) {
+      return { ok: false, reason: 'global_hourly_limit' };
+    }
+    if (this._recent(this.dailyStarts, t, this.dayWindowMs).length >= this.maxGlobalPerDay) {
+      return { ok: false, reason: 'daily_limit' };
+    }
+    return { ok: true };
+  }
+
+  /**
+   * Record one call start against the per-caller hourly, global hourly and
+   * global daily caps, checked when the call identifies itself. Relay
+   * connections arrive from Twilio's IPs, so keying this on the socket
+   * address would punish every caller together.
    */
   checkHourly(callerKey = 'unknown') {
     if (this.killed) return { ok: false, reason: 'kill_switch' };
     const t = this.now();
-    const recent = (this.starts.get(callerKey) ?? []).filter((ts) => t - ts < this.windowMs);
-    if (recent.length >= this.maxPerCallerPerHour) {
-      this.starts.set(callerKey, recent);
-      return { ok: false, reason: 'hourly_limit' };
-    }
-    this.globalStarts = this.globalStarts.filter((ts) => t - ts < this.windowMs);
-    if (this.globalStarts.length >= this.maxGlobalPerHour) {
-      this.starts.set(callerKey, recent);
-      return { ok: false, reason: 'global_hourly_limit' };
-    }
-    recent.push(t);
+    const recent = this._recent(this.starts.get(callerKey) ?? [], t, this.windowMs);
     this.starts.set(callerKey, recent);
+    if (recent.length >= this.maxPerCallerPerHour) return { ok: false, reason: 'hourly_limit' };
+    this.globalStarts = this._recent(this.globalStarts, t, this.windowMs);
+    if (this.globalStarts.length >= this.maxGlobalPerHour) return { ok: false, reason: 'global_hourly_limit' };
+    this.dailyStarts = this._recent(this.dailyStarts, t, this.dayWindowMs);
+    if (this.dailyStarts.length >= this.maxGlobalPerDay) return { ok: false, reason: 'daily_limit' };
+    recent.push(t);
     this.globalStarts.push(t);
+    this.dailyStarts.push(t);
     return { ok: true };
   }
 

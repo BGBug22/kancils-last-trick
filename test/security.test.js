@@ -154,22 +154,27 @@ const wsAttempt = (url) => new Promise((resolve) => {
   setTimeout(() => done({ open: false, error: 'timeout' }), 3000).unref?.();
 });
 
-test('server: wrong WS token rejected, second concurrent call rejected, slot frees after close', async () => {
+test('server: wrong WS token rejected, 4th concurrent call rejected, slot frees after close', async () => {
   const srv = await guardedServer();
   try {
     const bad = await wsAttempt(`ws://127.0.0.1:${srv.port}/ws/wrong-token`);
     assert.equal(bad.open, false);
 
-    const first = await wsAttempt(`ws://127.0.0.1:${srv.port}/ws/${WS_TOKEN}`);
-    assert.equal(first.open, true);
-    const second = await wsAttempt(`ws://127.0.0.1:${srv.port}/ws/${WS_TOKEN}`);
-    assert.equal(second.open, false, 'second concurrent call must be refused');
+    const open = [];
+    for (let i = 0; i < 3; i++) {
+      const c = await wsAttempt(`ws://127.0.0.1:${srv.port}/ws/${WS_TOKEN}`);
+      assert.equal(c.open, true, `concurrent call ${i + 1} of 3 must open`);
+      open.push(c);
+    }
+    const fourth = await wsAttempt(`ws://127.0.0.1:${srv.port}/ws/${WS_TOKEN}`);
+    assert.equal(fourth.open, false, '4th concurrent call must be refused');
 
-    first.ws.close();
+    open[0].ws.close();
     await new Promise((r) => setTimeout(r, 150));
-    const third = await wsAttempt(`ws://127.0.0.1:${srv.port}/ws/${WS_TOKEN}`);
-    assert.equal(third.open, true, 'slot must free after the first call closes');
-    third.ws.close();
+    const again = await wsAttempt(`ws://127.0.0.1:${srv.port}/ws/${WS_TOKEN}`);
+    assert.equal(again.open, true, 'slot must free after a call closes');
+    again.ws.close();
+    for (const c of open.slice(1)) c.ws.close();
   } finally { await srv.close(); }
 });
 

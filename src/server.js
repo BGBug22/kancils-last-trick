@@ -9,7 +9,8 @@
 // - GET /health
 //
 // Guards (Stage 2 step A): signature validation, secret path token, at most
-// 1 concurrent call, 5-minute hard cap per call, per-caller hourly limit,
+// 3 concurrent calls (MAX_CONCURRENT_CALLS), 5-minute hard cap per call,
+// per-caller + global hourly and global daily (MAX_CALLS_PER_DAY) limits,
 // kill switch. With REQUIRE_GUARDS=1 the server refuses to start unless
 // WS_TOKEN and TWILIO_AUTH_TOKEN are set, so a public deploy cannot
 // accidentally run unguarded. Local dev without tokens keeps plain /ws.
@@ -25,7 +26,7 @@ import { CallerMemory } from './memory.js';
 import { MockLLM } from './llm/mock.js';
 import { GroqLLM } from './llm/groq.js';
 import { validateTwilioSignature, tokenMatches, CallLimiter } from './security.js';
-import { conversationRelayTwiml, languageMenuTwiml, refusalTwiml } from './twiml.js';
+import { conversationRelayTwiml, languageMenuTwiml, refusalTwiml, refusalMessage } from './twiml.js';
 import { mintVoiceToken } from './voice-token.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,6 +62,8 @@ export function configFromEnv(env = process.env) {
     maxCallMs: Number(env.MAX_CALL_MS ?? MAX_CALL_MS),
     maxPerCallerPerHour: Number(env.MAX_CALLS_PER_HOUR ?? 6),
     maxGlobalPerHour: Number(env.MAX_GLOBAL_CALLS_PER_HOUR ?? 20),
+    maxConcurrent: Number(env.MAX_CONCURRENT_CALLS ?? 3),
+    maxGlobalPerDay: Number(env.MAX_CALLS_PER_DAY ?? 25),
   };
 }
 
@@ -94,7 +97,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
     baseLogger(event, data);
   };
   const sessions = new Set();
-  const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 1, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6, maxGlobalPerHour: g.maxGlobalPerHour ?? 20 });
+  const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 3, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6, maxGlobalPerHour: g.maxGlobalPerHour ?? 20, maxGlobalPerDay: g.maxGlobalPerDay ?? 25, ...(g.now ? { now: g.now } : {}) });
   limiter.setKillSwitch(Boolean(g.killSwitch));
   const testPage = readFileSync(join(ROOT, 'public', 'uji.html'), 'utf8');
   const voiceSdk = readFileSync(join(ROOT, 'node_modules', '@twilio', 'voice-sdk', 'dist', 'twilio.min.js'));
@@ -131,10 +134,11 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
             return;
           }
         }
-        if (limiter.killed) {
-          logger('twiml_rejected', { reason: 'kill_switch' });
+        if (limiter.killed && path === '/twiml' && params.lang === undefined) {
+          // No language chosen yet: refuse before the menu, bilingually.
+          logger('twiml_rejected', { reason: 'kill_switch', path });
           res.writeHead(200, { 'Content-Type': 'text/xml' });
-          res.end(refusalTwiml());
+          res.end(refusalTwiml(`${refusalMessage('kill_switch', 'en')} ${refusalMessage('kill_switch', 'id')}`, 'en-US'));
           return;
         }
         // PSTN callers arrive without a lang parameter: offer the DTMF
@@ -150,6 +154,18 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         const wantEn = path === '/twiml/lang'
           ? String(params.Digits ?? '') !== '2'
           : String(params.lang ?? '').toLowerCase().startsWith('en');
+        // Peek at every limit before the relay opens: a refused caller
+        // hears a polite spoken message in their chosen language instead
+        // of a silent WebSocket 429. Peeking consumes no quota; the start
+        // is recorded once at WebSocket setup. The WebSocket guard below
+        // still catches calls that race in together.
+        const peek = limiter.peek(params.From || 'unknown');
+        if (!peek.ok) {
+          logger('twiml_rejected', { reason: peek.reason, path });
+          res.writeHead(200, { 'Content-Type': 'text/xml' });
+          res.end(refusalTwiml(refusalMessage(peek.reason, wantEn ? 'en' : 'id'), wantEn ? 'en-US' : 'id-ID'));
+          return;
+        }
         const wsBase = publicUrl(req, '').replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
         const wsUrl = `${wsBase}/ws${g.wsToken ? `/${g.wsToken}` : ''}`;
         res.writeHead(200, { 'Content-Type': 'text/xml' });

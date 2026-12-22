@@ -43,12 +43,35 @@ export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvid
   ].join('\n');
 }
 
-/** Spoken refusal used when a guard rejects a call before it starts. */
-export function refusalTwiml(message = 'Maaf, Kancil sedang tidak bisa menerima telepon. Coba lagi nanti, ya.') {
+/**
+ * Spoken refusal when a guard rejects a call before the relay opens.
+ * Busy (all lines in use) is worded differently from quota exhausted, in
+ * the language the caller chose. Kill switch reads as unavailable.
+ */
+export function refusalMessage(reason, lang = 'id') {
+  const en = String(lang).toLowerCase().startsWith('en');
+  if (reason === 'concurrent_limit') {
+    return en
+      ? 'Sorry, Kancil is busy tricking another crocodile right now. Please try again in a few minutes.'
+      : 'Maaf, Kancil sedang sibuk menipu buaya lain. Coba lagi beberapa menit lagi, ya.';
+  }
+  if (reason === 'kill_switch') {
+    return en
+      ? 'Sorry, Kancil cannot take calls right now. Please try again later.'
+      : 'Maaf, Kancil sedang tidak bisa menerima telepon. Coba lagi nanti, ya.';
+  }
+  return en
+    ? 'Sorry, the call limit for Kancil has been reached for now. Please try again later.'
+    : 'Maaf, jatah panggilan Kancil sudah habis untuk saat ini. Coba lagi nanti, ya.';
+}
+
+export function refusalTwiml(message, lang = 'id-ID') {
+  const sayLang = String(lang).toLowerCase().startsWith('en') ? 'en-US' : 'id-ID';
+  const text = message ?? refusalMessage('kill_switch', sayLang);
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<Response>',
-    `  <Say language="id-ID">${esc(message)}</Say>`,
+    `  <Say language="${sayLang}">${esc(text)}</Say>`,
     '  <Hangup/>',
     '</Response>',
     '',

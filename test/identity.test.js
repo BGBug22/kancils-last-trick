@@ -50,13 +50,13 @@ test('identity: rotating ids still stop at the global hourly cap (default 20, en
     lim.checkHourly('client:juri_9999999999999999'),
     { ok: false, reason: 'global_hourly_limit' },
   );
-  // Default global cap is 20; env overrides it; 1 concurrent + kill switch unchanged.
+  // Default global cap is 20; env overrides it; concurrent default is 3 (audit #3).
   const dflt = new CallLimiter({});
   for (let i = 0; i < 20; i++) assert.ok(dflt.checkHourly(`c${i}`).ok);
   assert.equal(dflt.checkHourly('c20').ok, false);
   assert.equal(configFromEnv({}).maxGlobalPerHour, 20);
   assert.equal(configFromEnv({ MAX_GLOBAL_CALLS_PER_HOUR: '7' }).maxGlobalPerHour, 7);
-  assert.equal(dflt.maxConcurrent, 1);
+  assert.equal(dflt.maxConcurrent, 3);
 });
 
 test('identity: server endpoint honours valid id, replaces invalid/long without error', async () => {
