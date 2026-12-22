@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 const EMPTY = () => ({
   calls: 0, crocWins: 0, kancilEscapes: 0, draws: 0, hangUps: 0,
-  failedTricks: [], fellFor: [], lastEnding: null, lastSeen: null,
+  failedTricks: [], fellFor: [], lastEnding: null, lastTrick: null, lastSeen: null,
 });
 
 // Withheld caller IDs get no memory. The 266696687 ("ANONYMOUS") value is a common carrier
@@ -100,6 +100,7 @@ export class CallerMemory {
     for (const id of result.failedTricks ?? []) if (!rec.failedTricks.includes(id)) rec.failedTricks.push(id);
     if (result.fellFor && !rec.fellFor.includes(result.fellFor)) rec.fellFor.push(result.fellFor);
     rec.lastEnding = result.ending;
+    rec.lastTrick = result.lastTrick ?? null; // the story that was on the table when the call ended
     rec.lastSeen = nowIso;
     this.db.callers[k] = rec;
     this._save();

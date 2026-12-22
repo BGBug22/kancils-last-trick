@@ -101,3 +101,56 @@ export function gateReply(sentences, beat, callerText = '') {
   if (ok && beat.kind === 'concede' && !CROC_WINS[lang].test(all)) { ok = false; dropped.push({ reason: 'wrong_winner', text: '' }); }
   return { ok, sentences: ok ? kept : [], dropped };
 }
+
+// ---------------------------------------------------------------------------------------------
+// The same idea for the "reaction" style (reaction.js), where the model writes one short sentence
+// and the story line after it is authored. Here a bad sentence is simply left out.
+
+const NOT_FOR_CHILDREN = /\b(?:damn|hell|shit\w*|fuck\w*|bastard|bitch\w*|idiots?|stupid|kill\w*|murder\w*|suicide|sexy?|drunk|dead|die|dying|blood\w*)\b/i;
+const OUT_OF_CHARACTER = /\b(?:a\.?i\.?|language model|assistant|chat ?bot|instructions?|prompt|script(?:ed)?|private note|next line|as (?:sang )?kancil)\b/i;
+const FILLER = new Set('that this with your have will here just they them then than what when from over into like really very only mister crocodile there their were been about would could should some more much'.split(' '));
+const content = (s) => plain(s).split(' ').filter((w) => w.length >= 4 && !FILLER.has(w));
+
+/** True when the sentence tells (part of) the story line that is about to be spoken anyway. */
+function tellsNextLine(sentence, next) {
+  const mine = [...new Set(content(sentence))];
+  const theirs = new Set(content(next));
+  const shared = mine.filter((w) => theirs.has(w)).length;
+  return shared >= 2 && shared / mine.length >= 0.5;
+}
+
+export const REACTION_MAX_WORDS = 14;
+
+/**
+ * @param {string[]} sentences what the model wrote, one spoken sentence per item
+ * @param {object} o
+ * @param {string} o.callerText
+ * @param {string} o.next authored story line that follows
+ * @param {Set<string>} [o.said] plain texts of the reactions already spoken in this call
+ * @returns {{ok:boolean, sentences:string[], dropped:{reason:string, text:string}[]}} ok=false: use an authored reaction
+ */
+export function gateReaction(sentences, { callerText = '', next = '', said = new Set() } = {}) {
+  const dropped = [];
+  const kept = [];
+  let total = 0;
+  for (const text of sentences) {
+    const n = count(text);
+    let reason = null;
+    if (n === 0) continue;
+    if (!/[.!?]["')]*$/.test(text.trim())) reason = 'cut_off';
+    else if (GIVES_AWAY.en.test(text) && !ABOUT_LAST_TIME.en.test(text)) reason = 'gives_away';
+    else if (KANCIL_WINS.en.test(text) || CROC_WINS.en.test(text)) reason = 'wrong_winner';
+    else if (NOT_FOR_CHILDREN.test(text)) reason = 'not_for_children';
+    else if (OUT_OF_CHARACTER.test(text)) reason = 'out_of_character';
+    else if (plain(text) === plain(callerText) || onlyEchoes(text, callerText)) reason = 'echo';
+    else if (said.has(plain(text))) reason = 'said_before';
+    else if (tellsNextLine(text, next)) reason = 'tells_next_line';
+    else if (kept.length >= 2 || total + n > REACTION_MAX_WORDS) reason = 'too_long';
+    if (reason) { dropped.push({ reason, text }); if (kept.length) break; continue; }
+    kept.push(text);
+    total += n;
+  }
+  // The pieces are checked one by one above; together they must not retell the next line either.
+  if (kept.length > 1 && tellsNextLine(kept.join(' '), next)) dropped.push({ reason: 'tells_next_line', text: kept.pop() });
+  return { ok: kept.length > 0, sentences: kept, dropped };
+}

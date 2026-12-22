@@ -7,7 +7,7 @@
 // - GET /uji/<PAGE_TOKEN>       judge/browser call page (Voice SDK)
 // - GET /uji/<PAGE_TOKEN>/voice-token  short-lived Voice SDK access token
 // - GET /uji/<DEBUG_TOKEN>/transkrip   owner-only debug transcript (404 if unset)
-// - GET /health
+// - GET /health                 includes a fingerprint of the running code (build.js)
 //
 // Guards (Stage 2 step A): signature validation, secret path token, at most
 // 3 concurrent calls (MAX_CONCURRENT_CALLS), 5-minute hard cap per call,
@@ -18,7 +18,8 @@
 // unless PAGE_TOKEN, WS_TOKEN and TWILIO_AUTH_TOKEN are set and no two of
 // PAGE/WS/DEBUG share a value, so a public deploy cannot accidentally run
 // unguarded or with one key doing every job. Caller speech stays out of
-// the server log unless LOG_TRANSCRIPTS=1. Local dev keeps plain /ws.
+// the server log unless LOG_TRANSCRIPTS=1, and is kept on disk only for
+// KEEP_NOTES_DAYS days, if that is set at all (notes.js). Local dev keeps plain /ws.
 
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -33,6 +34,8 @@ import { GroqLLM } from './llm/groq.js';
 import { validateTwilioSignature, tokenMatches, CallLimiter } from './security.js';
 import { conversationRelayTwiml, languageMenuTwiml, refusalTwiml, refusalMessage } from './twiml.js';
 import { mintVoiceToken } from './voice-token.js';
+import { CallNotes } from './notes.js';
+import { buildId } from './build.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_CALL_MS = 5 * 60_000;
@@ -64,6 +67,18 @@ export function envLimit(env, name, fallback, onWarn = (m) => console.warn(m)) {
   return value;
 }
 
+/** How a call is played (see session.js DEFAULTS), from the environment. */
+export function sessionConfigFromEnv(env = process.env, onWarn) {
+  return {
+    defaultLang: env.DEFAULT_LANG ?? 'id',
+    // REPLY_STYLE_EN=free goes back to replies written entirely by the model.
+    replyStyle: { en: env.REPLY_STYLE_EN === 'free' ? 'free' : 'reaction', id: 'free' },
+    reactionBudgetMs: envLimit(env, 'REACTION_BUDGET_MS', 1500, onWarn),
+    // SECOND_OPINION_EN=0 lets the keyword rules decide alone.
+    secondOpinion: { en: env.SECOND_OPINION_EN !== '0', id: false },
+  };
+}
+
 /** Guard + Twilio configuration from the environment. Secrets stay in env only. */
 export function configFromEnv(env = process.env, onWarn) {
   return {
@@ -71,6 +86,7 @@ export function configFromEnv(env = process.env, onWarn) {
     wsToken: env.WS_TOKEN ?? '',
     debugToken: env.DEBUG_TOKEN ?? '',
     logTranscripts: env.LOG_TRANSCRIPTS === '1',
+    keepNotesDays: envLimit(env, 'KEEP_NOTES_DAYS', 0, onWarn),
     authToken: env.TWILIO_AUTH_TOKEN ?? '',
     accountSid: env.TWILIO_ACCOUNT_SID ?? '',
     apiKeySid: env.TWILIO_API_KEY_SID ?? '',
@@ -82,8 +98,8 @@ export function configFromEnv(env = process.env, onWarn) {
     // -v4 model with lower stability (0.35) for a more expressive, less
     // stiff delivery; format per Twilio voice-configuration docs.
     voice: env.TWILIO_VOICE_ID ?? 'gmnazjXOFoOcWA59sd5m-v4-0.35_0.8',
-    // English voice override; empty/unset keeps the previous English voice.
-    voiceEn: env.TWILIO_VOICE_ID_EN || 'UgBBYS2sOqTuMpoF3BR0-v4-0.35_0.8',
+    // Kancil has one voice in both languages; TWILIO_VOICE_ID_EN gives English another one.
+    voiceEn: env.TWILIO_VOICE_ID_EN || 'gmnazjXOFoOcWA59sd5m-v4-0.35_0.8',
     // Optional English speech-to-text model, for example "flux" (Deepgram, detects the end of a
     // turn itself). Empty keeps Twilio's default. Flux has no Indonesian, so that side never uses it.
     sttModelEn: env.STT_MODEL_EN || '',
@@ -134,15 +150,15 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
     }
   }
   const baseLogger = log ?? ((event, data = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), event, ...data })));
-  // In-memory ring of recent call events, readable only behind DEBUG_TOKEN
-  // so a test call can be debugged (what STT heard vs what Kancil answered)
-  // without the caller having to transcribe it. Never persisted. The server
-  // log itself carries no caller/Kancil speech unless LOG_TRANSCRIPTS=1.
-  const debugLog = [];
+  // Recent call events, readable only behind DEBUG_TOKEN, so a test call can be
+  // checked (what STT heard vs what Kancil answered) without the caller having
+  // to write it down. In memory unless KEEP_NOTES_DAYS is set (notes.js). The
+  // server log itself carries no caller/Kancil speech unless LOG_TRANSCRIPTS=1.
+  const notes = new CallNotes({ dir: dataDir, keepDays: g.keepNotesDays ?? 0, onWarn: (message) => baseLogger('notes_warning', { message }), ...(g.now ? { now: g.now } : {}) });
+  const build = buildId();
   const logger = (event, data = {}) => {
-    if (['call_start', 'caller', 'kancil', 'interrupt', 'llm_gate', 'llm_fallback', 'call_end', 'twilio_error'].includes(event)) {
-      debugLog.push({ t: new Date().toISOString(), event, ...data });
-      if (debugLog.length > 200) debugLog.splice(0, debugLog.length - 200);
+    if (['call_start', 'caller', 'kancil', 'interrupt', 'llm_gate', 'llm_fallback', 'second_opinion', 'call_end', 'twilio_error'].includes(event)) {
+      notes.add(event, data);
     }
     if (!g.logTranscripts && (event === 'caller' || event === 'kancil' || event === 'llm_gate') && 'text' in data) {
       const { text, ...rest } = data;
@@ -176,7 +192,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
     try {
       if (path === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, llm: llm.name, calls: sessions.size, killed: limiter.killed }));
+        res.end(JSON.stringify({ ok: true, build, llm: llm.name, calls: sessions.size, killed: limiter.killed }));
         return;
       }
 
@@ -271,7 +287,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         }
         if (uji[2] === '/transkrip') {
           res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-          res.end(JSON.stringify(debugLog));
+          res.end(JSON.stringify(notes.list()));
           return;
         }
         if (uji[2] === '/twilio.min.js') {
@@ -401,7 +417,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     port: Number(process.env.PORT ?? 8080),
     host: process.env.HOST ?? '127.0.0.1',
     dataDir: process.env.DATA_DIR ?? join(ROOT, 'data'),
-    config: { defaultLang: process.env.DEFAULT_LANG ?? 'id' },
+    config: sessionConfigFromEnv(),
     guards: configFromEnv(),
   }).catch((e) => { console.error(e.message); process.exit(1); });
 }

@@ -144,7 +144,11 @@ export class Game {
   }
 
   onDtmf(digit) { return this._advance(classifyDigit(digit), { via: 'dtmf', digit }); }
-  onCallerTurn(text) { return this._advance(classifyIntent(text, localize(this.trick, this.lang), this.lang), { via: 'speech' }); }
+  /** `didNotMeanIt` is the referee's veto (referee.js): it can turn "he gave in" into "not yet", never the other way round. */
+  onCallerTurn(text, { didNotMeanIt = false } = {}) {
+    const intent = classifyIntent(text, localize(this.trick, this.lang), this.lang);
+    return this._advance(didNotMeanIt && intent === 'fall' ? 'neutral' : intent, { via: 'speech' });
+  }
 
   /** The caller has gone quiet. Kancil checks he is still there; the story does not advance. */
   onSilence() {
@@ -229,6 +233,7 @@ export class Game {
       ending: this.ending ?? 'hung_up',
       failedTricks: this.failedThisCall.map((f) => f.id),
       fellFor: this.fellFor,
+      lastTrick: this.trick?.id ?? null,
       rounds: this.round,
       durationMs: this.elapsedMs(),
     };

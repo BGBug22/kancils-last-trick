@@ -12,7 +12,9 @@
     "start:mock": "LLM_MODE=mock node src/server.js",
     "sim": "node sim/simulator.js",
     "test": "node --test",
-    "measure": "node scripts/measure-groq.js"
+    "measure": "node scripts/measure-groq.js",
+    "reactions": "node scripts/reactions.js",
+    "build-id": "node src/build.js"
   },
   "dependencies": {
     "@twilio/voice-sdk": "^2.19.1",

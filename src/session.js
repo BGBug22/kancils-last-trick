@@ -4,7 +4,10 @@
 import { Game } from './game.js';
 import { buildMessages, scriptedLine } from './persona.js';
 import { SentenceSplitter, sanitizeForSpeech, harmonizeIndonesian, dropRepeatedAddress } from './speech.js';
-import { gateReply } from './gate.js';
+import { gateReply, gateReaction } from './gate.js';
+import { isDoubtful, secondOpinion } from './referee.js';
+import { localize } from './tricks.js';
+import { REACTS, needsModel, authoredLead, storyLine, buildReactionMessages, trimCry, leadKey } from './reaction.js';
 import { textMessage, endMessage } from './protocol.js';
 import { detectLang, normalizeLang } from './intent.js';
 
@@ -22,6 +25,14 @@ const DEFAULTS = {
   idleNudgeMs: 25_000,
   idleNudgeMax: 2,
   bcp47: { en: 'en-US', id: 'id-ID' },
+  // How a reply is made, per language. "free": the model writes the whole reply (persona.js).
+  // "reaction": the model writes one short answer, the story line is authored (reaction.js, English only).
+  replyStyle: { en: 'free', id: 'free' },
+  // In the "reaction" style the story never waits longer than this for the model.
+  reactionBudgetMs: 1500,
+  // Ask the model before a player loses over something that may have been a joke (referee.js).
+  secondOpinion: { en: false, id: false },
+  secondOpinionBudgetMs: 1200,
   game: {},
 };
 
@@ -48,6 +59,9 @@ export class CallSession {
     this.langLocked = false;
     this.callerTurns = 0;
     this.history = [];
+    this.turns = [];              // "reaction" style: { he, lead, next, heard } per reply
+    this.saidLeads = new Set();   // reactions already spoken in this call
+    this.doubt = null;            // { text, ctl } while the referee is thinking
     this.abort = null;
     this.turn = Promise.resolve();
     this.recorded = false;
@@ -92,6 +106,7 @@ export class CallSession {
     if (msg.last === false) return Promise.resolve(); // partial transcript: wait for the final one
     this._callerActive();
     if (!String(msg.voicePrompt).trim()) {
+      if (this.doubt) return this.doubt.done; // he paused; the answer to his last words is on its way
       // An empty transcript is silence, not an answer: nudge, do not advance the story or lock the language.
       const beat = this.game.onSilence();
       return beat ? this._enqueue(beat, this.lang === 'id' ? '(Pak Buaya diam saja.)' : '(Mister Crocodile says nothing.)') : Promise.resolve();
@@ -108,14 +123,48 @@ export class CallSession {
       this.langLocked = true;
     }
     this.log('caller', { text: msg.voicePrompt });
-    const beat = this.game.onCallerTurn(msg.voicePrompt);
+    // He went on talking while the referee was still thinking ("I will fight him." "After dinner."): judge it as one.
+    const text = this.doubt ? `${this.doubt.text} ${msg.voicePrompt}` : msg.voicePrompt;
+    this._dropDoubt('he went on talking');
+    if (this.cfg.secondOpinion?.[this.lang] && this.game.sceneDone && !this.game.ended
+      && isDoubtful(text, localize(this.game.trick, this.lang), this.lang)) return this._askReferee(text);
+    return this._answer(text);
+  }
+
+  _answer(text, verdict = {}) {
+    const beat = this.game.onCallerTurn(text, verdict);
     if (beat.kind === 'after_end') return Promise.resolve();
-    return this._enqueue(beat, msg.voicePrompt);
+    return this._enqueue(beat, text);
+  }
+
+  _askReferee(text) {
+    this.abort?.abort(new Error('superseded by a newer turn'));
+    const doubt = { text, ctl: new AbortController() };
+    const t0 = performance.now();
+    const trick = localize(this.game.trick, this.lang);
+    this.doubt = doubt;
+    doubt.done = secondOpinion({
+      llm: this.llm, trick, text, signal: doubt.ctl.signal, budgetMs: this.cfg.secondOpinionBudgetMs,
+      lastLine: this.history.findLast?.((h) => h.role === 'assistant')?.content,
+    }).then(({ meant, model, reason }) => {
+      if (this.doubt !== doubt) return undefined; // he went on talking, pressed a key or hung up
+      this.doubt = null;
+      this.log('second_opinion', { trick: trick.id, meant, model, reason, ms: Math.round(performance.now() - t0) });
+      return this._answer(text, { didNotMeanIt: meant === false });
+    }).catch((e) => this.log('turn_error', { error: String(e?.message ?? e) }));
+    return doubt.done;
+  }
+
+  _dropDoubt(why) {
+    const { doubt } = this;
+    this.doubt = null;
+    doubt?.ctl.abort(new Error(why));
   }
 
   _onDtmf(msg) {
     if (!this.game) return Promise.resolve();
     this._callerActive();
+    this._dropDoubt('he pressed a key');
     const beat = this.game.onDtmf(msg.digit);
     if (beat.kind === 'after_end') return Promise.resolve();
     const note = this.lang === 'id' ? `(menekan tombol ${msg.digit})` : `(presses key ${msg.digit})`;
@@ -131,6 +180,8 @@ export class CallSession {
     const lastAssistant = this.history.findLast?.((h) => h.role === 'assistant');
     if (lastAssistant && typeof msg.utteranceUntilInterrupt === 'string') {
       lastAssistant.content = `${msg.utteranceUntilInterrupt}...`;
+      const lastTurn = this.turns.at(-1);
+      if (lastTurn) lastTurn.heard = `${msg.utteranceUntilInterrupt}...`;
     }
     this.log('interrupt', { mood: status.mood, willAbandonTrick: status.willAbandonTrick });
     return Promise.resolve();
@@ -166,6 +217,7 @@ export class CallSession {
   async _speak(beat, callerText, ctl) {
     if (ctl.signal.aborted && !beat.ended) return;
     this.stats.turns += 1;
+    if (beat.lang === 'en' && this.cfg.replyStyle?.en === 'reaction') return this._speakReaction(beat, callerText, ctl);
     const messages = buildMessages({ beat, history: this.history, callerText });
     const splitter = new SentenceSplitter(beat.lang, { englishAddress: beat.lang === 'en' });
     const spoken = [];
@@ -182,6 +234,7 @@ export class CallSession {
       this.send(textMessage(last ? wire : `${wire} `, last, opts));
     };
     const address = { seen: false, lang: beat.lang };
+    const info = {}; // which model answered
     const offer = (raw) => {
       const sentence = dropRepeatedAddress(beat.lang === 'id' ? harmonizeIndonesian(raw) : raw, address);
       // A model loop repeating the previous sentence word for word is not acting; say it once.
@@ -199,7 +252,7 @@ export class CallSession {
     let failed = null;
     let source = 'llm';
     try {
-      outer: for await (const chunk of this.llm.stream({ messages, beat, signal: ctl.signal })) {
+      outer: for await (const chunk of this.llm.stream({ messages, beat, signal: ctl.signal, info })) {
         if (ctl.signal.aborted) break;
         if (firstTokenMs === null) firstTokenMs = performance.now() - t0;
         for (const s of splitter.push(chunk)) if (!offer(s)) break outer;
@@ -247,9 +300,85 @@ export class CallSession {
     if (spoken.length) emit(spoken.join(' '), true);
 
     this.history.push({ role: 'user', content: this._userLine(callerText) }, { role: 'assistant', content: spoken.join(' ') });
-    this.log('kancil', { beat: beat.kind, trick: beat.trick?.id, mood: beat.mood, lang: beat.lang, source, firstTokenMs: firstTokenMs === null ? null : Math.round(firstTokenMs), totalMs: Math.round(performance.now() - t0), text: spoken.join(' ') });
+    this.log('kancil', { beat: beat.kind, trick: beat.trick?.id, mood: beat.mood, lang: beat.lang, source, model: source === 'llm' ? info.model : undefined, firstTokenMs: firstTokenMs === null ? null : Math.round(firstTokenMs), totalMs: Math.round(performance.now() - t0), text: spoken.join(' ') });
 
     if (beat.ended) this._finish(beat, spoken.join(' '));
+    else this._armIdle();
+  }
+
+  /**
+   * "Reaction" style: [one short answer to the caller] + [authored story line], sent as one token.
+   * The answer comes from the model only when there is something to answer, and never holds up the story:
+   * late, missing or rejected means an authored answer instead.
+   */
+  async _speakReaction(beat, callerText, ctl) {
+    const t0 = performance.now();
+    const next = REACTS.has(beat.kind) ? storyLine(beat) : scriptedLine(beat);
+    const info = {};
+    let lead = '';
+    let source = 'script';
+    let firstTokenMs = null;
+
+    if (needsModel(beat, callerText)) {
+      let failed = null;
+      const got = [];
+      let late = false;
+      const both = new AbortController(); // stops when the caller moves on, or when the time is up
+      const { signal } = both;
+      const onAbort = () => both.abort(ctl.signal.reason);
+      if (ctl.signal.aborted) onAbort(); else ctl.signal.addEventListener('abort', onAbort, { once: true });
+      const timer = setTimeout(() => { late = true; both.abort(new Error('reaction budget used up')); }, this.cfg.reactionBudgetMs);
+      try {
+        const messages = buildReactionMessages({ beat, text: callerText, next, turns: this.turns });
+        const splitter = new SentenceSplitter(beat.lang, { englishAddress: true });
+        for await (const chunk of this.llm.stream({ messages, beat, signal, info, text: callerText })) {
+          if (signal.aborted) break;
+          if (firstTokenMs === null) firstTokenMs = performance.now() - t0;
+          got.push(...splitter.push(chunk));
+          if (got.length >= 3) break; // it is writing the story too; two sentences are all we would keep
+        }
+        if (!signal.aborted && got.length < 3) {
+          // A short answer often comes without its full stop. Only a reply that ran out of tokens was really cut off.
+          got.push(...splitter.flush().map((s) => (/[.!?]["')]*$/.test(s) || info.finishReason === 'length' ? s : `${s}.`)));
+        }
+      } catch (e) {
+        failed = e;
+      } finally {
+        clearTimeout(timer);
+        ctl.signal.removeEventListener('abort', onAbort);
+      }
+      if (ctl.signal.aborted) return; // barge-in or a newer turn: nothing was sent yet, so nothing was said
+      const spoken = got
+        .map((s) => dropRepeatedAddress(s.replace(/^(?:Sang )?Kancil(?: says)?[,:]\s+/i, ''), { seen: true, lang: 'en' }));
+      const verdict = gateReaction(spoken, { callerText, next, said: this.saidLeads });
+      if (verdict.dropped.length) {
+        this.stats.gateDrops += verdict.dropped.length;
+        this.log('llm_gate', { beat: beat.kind, trick: beat.trick?.id, action: verdict.ok ? 'dropped' : 'scripted', reasons: verdict.dropped.map((d) => d.reason), text: verdict.dropped.map((d) => d.text).join(' | ') });
+      }
+      if (verdict.ok) {
+        lead = verdict.sentences.join(' ');
+        source = 'llm';
+        if (firstTokenMs !== null) this.stats.firstTokenMs.push(Math.round(firstTokenMs));
+      } else {
+        this.stats.llmFallbacks += 1;
+        const reason = late ? `no answer within ${this.cfg.reactionBudgetMs} ms`
+          : failed ? String(failed.message).replace(/\borg_[A-Za-z0-9]+/g, 'org_[redacted]').slice(0, 160)
+            : (got.length ? 'rejected by gate' : 'empty reply');
+        this.log('llm_fallback', { reason, beat: beat.kind });
+      }
+    }
+
+    if (!lead) lead = authoredLead(beat, callerText, this.saidLeads);
+    if (lead) this.saidLeads.add(leadKey(lead));
+    lead = trimCry(lead, next);
+    const text = [lead, sanitizeForSpeech(next, beat.lang)].filter(Boolean).join(' ');
+    this.send(textMessage(text, true, this.cfg.emitLang ? { lang: this.cfg.bcp47.en } : {}));
+
+    this.turns.push({ he: callerText, lead, next });
+    this.history.push({ role: 'user', content: this._userLine(callerText) }, { role: 'assistant', content: text });
+    this.log('kancil', { beat: beat.kind, trick: beat.trick?.id, mood: beat.mood, lang: beat.lang, style: 'reaction', source, model: info.model, leadWords: lead ? lead.split(/\s+/).length : 0, firstTokenMs: firstTokenMs === null ? null : Math.round(firstTokenMs), totalMs: Math.round(performance.now() - t0), text });
+
+    if (beat.ended) this._finish(beat, text);
     else this._armIdle();
   }
 
@@ -278,6 +407,7 @@ export class CallSession {
   /** Call when the WebSocket closes (caller hung up, or the story ended). */
   close() {
     this.abort?.abort(new Error('call closed'));
+    this._dropDoubt('call closed');
     clearTimeout(this.timer);
     clearTimeout(this.idleTimer);
     this._record();

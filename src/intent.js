@@ -65,7 +65,7 @@ const FILLER = set(`hm hmm eh em uh um oh ah anu wah aduh lah deh dong sih kok k
   terima kasih thanks thank you sir kamu`);
 const NEG = set('tidak jangan bukan belum tanpa hampir nyaris ogah emoh enggan mustahil not never no almost nearly without');
 const AUX = set(`akan bakal mau pernah bisa sudi perlu usah harap ingin lagi ada jadi juga masih tetap sampai mudah gampang
-  will would do did does am is are was be been going to ever even just really still want about can could have that so easily`);
+  will would do did does am is are was be been going to ever even just really still want about can could have that so easily dare`);
 const PRON = set('aku kamu i you we kita dia he');
 const QWORD_LEAD = set('kenapa mengapa ngapain apakah haruskah harus masa apa siapa mana kapan bagaimana berapa should why must what shall who where when which how');
 const DOUBT_LEAD = set('beneran benaran benarkah masa yakin serius really seriously sungguh');
@@ -153,11 +153,21 @@ const AGREE = rx([
   'betul', 'yes', 'yeah', 'yep', 'sure', 'fine', 'all right', 'deal', 'agreed',
 ].join('|'));
 
+// Words of a joking threat: "Wait here while I sharpen my teeth", "I will get the salt from your tears".
+// Next to a single trick phrase, and without any word of agreement, they mean he is playing, not obeying.
+// "I will eat you" is not in here on purpose: "I count to ten and then I eat you" does accept the bet.
+const MENACE = rx([
+  'teeth', 'tooth', 'fangs?', 'claws?', 'bones?', 'ribs?', 'skull', 'necks?', 'throats?', 'bell(?:y|ies)', 'stomachs?', 'tummy', 'guts?', 'tears?', 'blood',
+  'dessert', 'funeral', 'grave', 'goodbyes?', 'last words', 'finish(?:ed)? (?:with )?you', 'done with you', 'sharpen(?:ing)?', 'crunch[a-z]*', 'crush[a-z]*',
+  'gigi(?:ku|mu)?', 'taring[a-z]*', 'tulang[a-z]*', 'rusuk[a-z]*', 'leher[a-z]*', 'perut(?:ku|mu)?', 'dalam perut', 'darah[a-z]*', 'air mata[a-z]*', 'luka[a-z]*',
+  'kuburan[a-z]*', 'tamat', 'riwayatmu', 'selamat tinggal', 'habisi', 'mengasah', 'kuasah', 'asah',
+].join('|'));
+
 // Choice B: short/ambiguous trick phrases (a noun, a time, a count fragment, a
 // perception request, a wh-phrase, any single word) only count as compliance
 // with a clear sign of going along elsewhere in the utterance. A phrase that
 // describes the caller's own action ("hold the rock", "pukul gong") is strong.
-const WEAK_PHRASE = new Set(`my river|next month|one two|real leg|other leg|real one|other one|last wish|one song|farewell song|my wish|show me|show him|hurry back|be quick|get some|for being honest|bulan depan|satu dua|yang asli|kaki asli|kaki satunya|yang satunya|permintaan terakhir|satu lagu|lagu perpisahan|cepat kembali|cepat balik|jangan lama|lebih gemuk|gemuk dulu|habis durian|kamu jujur|coba lihat`.split('|'));
+const WEAK_PHRASE = new Set(`hold it|i wish for|honesty deserves|my river|next month|one two|real leg|other leg|real one|other one|last wish|one song|farewell song|my wish|show me|show him|hurry back|be quick|get some|for being honest|bulan depan|satu dua|yang asli|kaki asli|kaki satunya|yang satunya|permintaan terakhir|satu lagu|lagu perpisahan|cepat kembali|cepat balik|jangan lama|lebih gemuk|gemuk dulu|habis durian|kamu jujur|coba lihat`.split('|'));
 const GRANT_VERB = set('sing fetch hurry nyanyi bernyanyi menyanyi ambil');
 const COMMIT = rx('i will|let me|i am going to|i am turning|i am letting|aku akan|biar aku|biar ku[a-z]*|akan ku|silakan|go ahead|aku (?:lihat|menoleh|nengok|menengok|tutup|pukul|lawan|hajar|ambil|panggil|tahan|pegang|hitung|buka)');
 const COUNT_WORD = new Set(NUMS.split('|'));
@@ -305,6 +315,11 @@ export function analyzeIntent(text, trick, lang = 'en') {
       const neg = e.k === 'R' ? -1 : negatorOf(toks, e.h.at, idiom);
       if (neg >= 0) negatorsUsed.add(neg);
       if (e.k === 'S' || e.k === 'W') {
+        // "Why can't you hold it yourself?" asks Kancil something; it refuses nothing.
+        const why = lead === 'why' || lead === 'kenapa' || lead === 'mengapa';
+        const youAt = (i) => toks[i] === 'you' || toks[i] === 'kamu';
+        const askedOfKancil = neg >= 0 && !before && ((youAt(neg + 1) && (c.question || why)) || (youAt(neg - 1) && why));
+        if (askedOfKancil) continue;
         if (neg >= 0 || before) add('R', e.h, `not-${e.why}`);
         else if (doubting || ((asking || (wh && !e.hasWh)) && (e.weak || !commitClauses.has(ci)))) continue;
         else add(e.k, e.h, e.why, { weak: Boolean(e.weak), asking });
@@ -380,6 +395,13 @@ export function analyzeIntent(text, trick, lang = 'en') {
   // instruction to hold still, not a refusal; a real hush has no compliance.
   if (strongSign && !against) {
     for (let i = events.length - 1; i >= 0; i -= 1) if (events[i].why === 'hush') events.splice(i, 1);
+  }
+
+  // A joking threat around one trick phrase, with no word of agreement, is not going along with it.
+  const going = events.filter((e) => e.k !== 'R');
+  if (going.length === 1 && going[0].why === 'trick-phrase'
+    && clauses.some((c) => hits(` ${c.toks.join(' ')} `, MENACE).some((h) => !c.toksUsed.slice(h.at, h.at + h.len).some(Boolean)))) {
+    events.splice(events.indexOf(going[0]), 1);
   }
 
   // A threat is a refusal unless it is deferred ("kumakan bulan depan"), conditional, or part of doing what Kancil asked.

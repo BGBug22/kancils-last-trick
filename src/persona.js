@@ -65,6 +65,8 @@ function historyNote(mem, lang) {
     if (mem.lastEnding === 'kancil_escaped') bits.push('Terakhir kali kamu lolos, jadi kamu menggodanya soal itu.');
     if (mem.crocWins >= 2) bits.push('Dia sudah menang lebih dari sekali, jadi rayu dia lebih hati-hati dan lebih manis dari biasanya.');
     if (mem.kancilEscapes >= 2) bits.push('Kamu sudah menipunya lebih dari sekali, jadi kamu berani menggodanya, tapi jangan sampai dia tersinggung.');
+    const last = lastTime(mem, lang);
+    if (last) bits.push(`Dia pasti masih ingat kejadian terakhir. Singgung hal itu saja, contoh arahnya: "${last}"`);
     return bits.join(' ');
   }
   if (!mem || mem.calls === 0) return 'This crocodile has never caught you before.';
@@ -75,6 +77,8 @@ function historyNote(mem, lang) {
   if (mem.lastEnding === 'kancil_escaped') bits.push('Last time you got away, so you tease him about it.');
   if (mem.crocWins >= 2) bits.push('He has beaten you more than once, so flatter him more carefully and sweetly than usual.');
   if (mem.kancilEscapes >= 2) bits.push('You have fooled him more than once, so you dare to tease him, but do not make him angry.');
+  const last = lastTime(mem, lang);
+  if (last) bits.push(`He will remember what happened last time. Bring up exactly that, for example: "${last}"`);
   return bits.join(' ');
 }
 
@@ -163,13 +167,49 @@ export const LINES = {
   en: {
     helloNew: 'Aduh, my leg! Wait, wait, not so hard.',
     helloLost: 'Ampun, it is you again, Mister Crocodile. The sharp one.',
-    helloWon: 'Wah, Mister Crocodile, back for more? You caught me again.',
-    helloAgain: 'Aduh, Mister Crocodile, we meet again.',
-    scene: 'Please do not eat me, Mister Crocodile. I was only crossing the river when you caught my leg.',
+    helloWon: 'Wah, Mister Crocodile, back for more?',
+    helloAgain: 'Aduh, Mister Crocodile, we meet once more.',
+    // The story he fell for last time, brought up in the very first sentence of the next call.
+    fellFor: {
+      'royal-count': 'You again, Mister Crocodile! Are your friends still standing in that line?',
+      'tree-root': 'You again, Mister Crocodile! Did you enjoy the stick?',
+      'ginger-salt': 'You again, Mister Crocodile! Did you ever find that ginger?',
+      'kings-gong': 'You again, Mister Crocodile! Have the wasps calmed down?',
+      'poison-berries': 'You again, Mister Crocodile! I feel much better now, thank you.',
+      'falling-sky': 'You again, Mister Crocodile! The sky is still up. Well held!',
+      'durian-season': 'You again, Mister Crocodile! Is it next month already?',
+      'bigger-crocodile': 'You again, Mister Crocodile! Did you beat that big fellow in the water?',
+      'last-song': 'You again, Mister Crocodile! I know a longer song now.',
+      'honest-kancil': 'You again, Mister Crocodile! I have been honest ever since. Almost.',
+      'count-to-ten': 'You again, Mister Crocodile! Did you get all the way to ten?',
+    },
+    // The last thing he refused, when he won.
+    refused: {
+      'last-song': 'Ampun, it is you again, Mister Crocodile. You never even let me sing.',
+      'honest-kancil': 'Ampun, it is you again, Mister Crocodile. The one who never rewards the truth.',
+      'count-to-ten': 'Ampun, it is you again, Mister Crocodile. The one who would not close his eyes.',
+    },
+    tide: 'Wah, Mister Crocodile, the tide is gone, and so is my luck.',
+    hungUp: [
+      'You hung up on me, Mister Crocodile! I was not even finished.',
+      'You hung up on me again, Mister Crocodile! Such nice teeth, such bad manners.',
+      'Mister Crocodile, at last! Every time it gets good, you hang up.',
+    ],
+    scene: 'Please do not eat me, Mister Crocodile. I am only Kancil, a tiny mouse-deer crossing the river.',
+    sceneAgain: [
+      'And here is my leg in your mouth again. Please do not eat me!',
+      'Of all the legs in this forest, you caught my leg again. Please do not eat me!',
+      'Ow, and it is my leg again, the very same one. Please do not eat me!',
+    ],
     fluster: ['Wah, wah, let me finish, Mister Crocodile!', 'Eh, eh, one moment, Mister Crocodile!', 'Wait, wait, I was not finished!'],
     switch: ['Never mind that. Forget I said it.', 'Wait, wait. Forget that one.', 'Hmm, no. Listen to this instead.'],
     last: 'Ampun, ampun.',
     concede: 'Aduh, I give up. You win, Mister Crocodile. You are the sharpest in the river. Please tell the others I was clever too.',
+    // For a caller who wins again: the same goodbye twice would sound like a recording.
+    concedeAgain: [
+      'Ampun, that was my last story. You win again, Mister Crocodile. Nobody in this river thinks like you. Just say I went down talking.',
+      'Enough, enough. You win, Mister Crocodile. I should have stayed on my side of the river. Please tell the monkeys I was brave.',
+    ],
     timeUp: 'Wah, the tide is coming in, Mister Crocodile! No dinner for you, no escape for me. Call me again and we finish this.',
     nudge: ['Mister Crocodile? Are you still there?', 'Hello? Did the river swallow you?', 'Mister Crocodile, say something, please.'],
     bye: 'Goodbye, Mister Crocodile.',
@@ -179,7 +219,34 @@ export const LINES = {
     helloLost: 'Ampun, kamu lagi. Buaya yang paling susah dibohongi.',
     helloWon: 'Wah, kamu lagi! Belum kapok kutipu, ya?',
     helloAgain: 'Aduh, ketemu lagi kita.',
+    fellFor: {
+      'royal-count': 'Wah, kamu lagi! Teman-temanmu masih berjajar di sungai?',
+      'tree-root': 'Wah, kamu lagi! Bagaimana rasa akarnya, enak?',
+      'ginger-salt': 'Wah, kamu lagi! Jahenya sudah ketemu belum?',
+      'kings-gong': 'Wah, kamu lagi! Tawonnya sudah tidak marah, kan?',
+      'poison-berries': 'Wah, kamu lagi! Aku sudah sembuh, lho, terima kasih.',
+      'falling-sky': 'Wah, kamu lagi! Langitnya masih di atas. Hebat kamu menahannya!',
+      'durian-season': 'Wah, kamu lagi! Memangnya sudah bulan depan?',
+      'bigger-crocodile': 'Wah, kamu lagi! Buaya besar di air itu sudah kalah?',
+      'last-song': 'Wah, kamu lagi! Sekarang laguku sudah lebih panjang.',
+      'honest-kancil': 'Wah, kamu lagi! Sejak itu aku jujur terus, kok. Hampir.',
+      'count-to-ten': 'Wah, kamu lagi! Hitunganmu sudah sampai sepuluh?',
+    },
+    refused: {
+      'last-song': 'Ampun, kamu lagi. Buaya yang tidak mau dengar laguku.',
+      'honest-kancil': 'Ampun, kamu lagi. Buaya yang tidak mempan kejujuran.',
+      'count-to-ten': 'Ampun, kamu lagi. Buaya yang tidak mau tutup mata.',
+    },
+    tide: 'Wah, ketemu lagi! Air pasangnya sudah surut, ya.',
+    hungUp: [
+      'Lho, kamu lagi! Waktu itu teleponnya kamu tutup, padahal aku belum selesai.',
+      'Kamu lagi! Jangan ditutup dulu teleponnya, ceritaku belum habis.',
+    ],
     scene: 'Ampun, jangan dimakan dulu, Pak Buaya. Aku cuma mau menyeberang sungai, kok kakiku malah tertangkap.',
+    sceneAgain: [
+      'Eh, kakiku malah kena gigit lagi. Jangan dimakan dulu, ya, Pak Buaya.',
+      'Kok kakiku terus yang kamu gigit, Pak Buaya? Jangan dimakan dulu, ya.',
+    ],
     fluster: ['Eh, eh, sebentar, biar aku selesai bicara dulu!', 'Wah, wah, tunggu dulu, Pak Buaya!', 'Sebentar, sebentar, kalimatku belum selesai!'],
     switch: ['Ya sudah, lupakan yang tadi.', 'Eh, tunggu. Yang tadi tidak usah dipikirkan.', 'Hmm, bukan itu. Dengar yang ini saja.'],
     last: 'Ampun, ampun.',
@@ -206,6 +273,37 @@ const variant = (lines, beat) => (Array.isArray(lines) ? lines[Math.max(0, (beat
 /** The second press on the same trick pushes harder than the first. */
 export const pressLine = (beat) => (beat.pressCount >= 2 && beat.trick?.press2 ? beat.trick.press2 : beat.trick?.press);
 
+const turnOf = (lines, n) => lines[Math.max(0, n) % lines.length];
+
+/** What Kancil brings up from the last call, or '' for a stranger or a record without that detail. */
+function lastTime(mem, lang) {
+  if (!mem?.calls) return '';
+  const L = LINES[lang];
+  switch (mem.lastEnding) {
+    case 'kancil_escaped': return L.fellFor[mem.lastTrick] ?? '';
+    case 'crocodile_wins': return L.refused[mem.lastTrick] ?? '';
+    case 'time_up': return L.tide;
+    case 'hung_up': return turnOf(L.hungUp, (mem.hangUps ?? 1) - 1);
+    default: return '';
+  }
+}
+
+/** First words of a call. A returning caller hears that Kancil remembers how it ended, not just that he called. */
+export function openLine(beat) {
+  const lang = beat.lang === 'id' ? 'id' : 'en';
+  const L = LINES[lang];
+  const mem = beat.memory ?? {};
+  if (!mem.calls) return `${L.helloNew} ${L.scene}`;
+  const generic = mem.lastEnding === 'crocodile_wins' ? L.helloLost : mem.lastEnding === 'kancil_escaped' ? L.helloWon : L.helloAgain;
+  return `${lastTime(mem, lang) || generic} ${turnOf(L.sceneAgain, mem.calls - 1)}`;
+}
+
+export function concedeLine(beat) {
+  const L = LINES[beat.lang === 'id' ? 'id' : 'en'];
+  const all = [L.concede, ...(L.concedeAgain ?? [])];
+  return all[(beat.memory?.crocWins ?? 0) % all.length];
+}
+
 /** Deterministic line used by the mock LLM and as a fallback when the real LLM fails. */
 export function scriptedLine(beat) {
   return onceAddress(rawScriptedLine(beat), beat.lang === 'id' ? 'id' : 'en');
@@ -214,15 +312,8 @@ export function scriptedLine(beat) {
 function rawScriptedLine(beat) {
   const L = LINES[beat.lang === 'id' ? 'id' : 'en'];
   const t = beat.trick;
-  const mem = beat.memory ?? {};
   switch (beat.kind) {
-    case 'open': {
-      let hello = L.helloNew;
-      if (mem.calls > 0 && mem.lastEnding === 'crocodile_wins') hello = L.helloLost;
-      else if (mem.calls > 0 && mem.lastEnding === 'kancil_escaped') hello = L.helloWon;
-      else if (mem.calls > 0) hello = L.helloAgain;
-      return `${hello} ${L.scene}`;
-    }
+    case 'open': return openLine(beat);
     case 'nudge': return beat.scene ? `${variant(L.nudge, beat)} ${L.scene}` : `${variant(L.nudge, beat)} ${pressLine(beat)}`;
     case 'pitch': return t.pitch;
     case 'press': return pressLine(beat);
@@ -230,7 +321,7 @@ function rawScriptedLine(beat) {
     case 'switch': return `${variant(L.switch, beat)} ${t.pitch}`;
     case 'last_trick': return `${L.last} ${t.pitch}`;
     case 'escape': return t.escape;
-    case 'concede': return L.concede;
+    case 'concede': return concedeLine(beat);
     case 'time_up': return L.timeUp;
     default: return L.bye;
   }

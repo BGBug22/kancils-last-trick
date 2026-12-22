@@ -4,32 +4,36 @@ A voice-first NPC for [Twilio Conversation Relay](https://www.twilio.com/docs/vo
 
 You are **Mister Crocodile** (Pak Buaya in Indonesian), the crocodile. You have just caught **Kancil**, the mouse-deer trickster of
 Indonesian folklore, by the leg. He has a few minutes and a handful of tricks to talk his way out of
-your jaws. Fall for one and he escapes. Refuse them all and you win. Call again and he remembers you,
-and he will not try the tricks that already failed on you.
+your jaws. Fall for one and he escapes. Refuse them all and you win. Call again and he remembers how it ended:
+"You again, Mister Crocodile! Did you ever find that ginger?" He will not try the tricks that already failed on you.
 
 **Status: live and callable in the browser.** The brain runs on a small Node server; a browser
 test page (Twilio Voice JavaScript SDK) places a real Conversation Relay call to it. Tested end
-to end by voice in Indonesian, and in English by simulator with the same ID/EN selector on the
-call page. Judges use that browser call page (Twilio Voice JavaScript SDK over WebRTC);
+to end by voice in Indonesian and in English (two live English calls on 23 Dec 2026, before the
+reply style described below). Judges use that browser call page (Twilio Voice JavaScript SDK over WebRTC);
 there is no PSTN phone number. See [Honest limits](#honest-limits).
 
 ## Features
 
-- **Bilingual, per call.** Indonesian (`id-ID`, ElevenLabs voice "Kira") or English
-  (`en-US`, a configured ElevenLabs voice, ID `UgBBYS2sOqTuMpoF3BR0-v4-0.35_0.8` in
-  `src/server.js`), chosen on the call page before dialing. English is the page default.
+- **Bilingual, per call.** Indonesian (`id-ID`) or English (`en-US`), chosen on the call page before
+  dialing. English is the page default. Kancil keeps the same ElevenLabs voice, "Kira", in both.
   Speech recognition is Deepgram `nova-3-general` via Conversation Relay.
 - **Two-beat opening.** Kancil first plays the caught scene and waits for the crocodile to
   speak; only then does the first trick begin. No instant sales pitch.
-- **Answer first.** Questions and accusations are answered in Kancil's own words before any
-  trick continues, and he never parrots the caller's sentence back.
+- **Answer first, improvised.** In English the language model writes one short sentence that answers
+  what you just said; the story line after it is authored and spoken word for word. A question gets a
+  real answer, and a slow or exhausted model costs a quip, never the story and never a silence.
+- **Joking is not losing.** "I will fight him after dinner" borrows Kancil's words without giving in.
+  When the rules think you gave in but you did not say so plainly, the model is asked for a second
+  opinion. It has a veto and nothing else: it can save the player, never make him lose.
 - **Barge-in.** `interruptible="any"`: talk over him and he panics and changes tactic.
 - **Deterministic rules, LLM voice.** A small game engine decides fall/resist/neutral from
-  the caller's words; the LLM only performs the line. Groq models fall back per model on
+  the caller's words; the LLM only performs. Every sentence it writes is checked by code before it is
+  spoken (`src/gate.js`). Groq models fall back per model on
   HTTP 429 (`openai/gpt-oss-20b` → `openai/gpt-oss-120b` → `qwen/qwen3.8-27b`), and scripted
   lines keep the call alive if every model fails.
-- **Memory.** Returning callers are remembered by hashed identity; failed tricks are not
-  repeated on them.
+- **Memory.** Returning callers are remembered by hashed identity. He opens with the story you fell
+  for, the song you never let him sing, or the call you hung up on, and does not repeat failed tricks.
 - **Guarded test page.** The browser call page sits behind a secret path token, TwiML
   requests are signature-checked, and calls are capped (3 concurrent, 5 minutes,
   6 per caller per hour, 20 per hour and 25 per day across all callers, kill switch;
@@ -45,11 +49,18 @@ flowchart LR
   B <-->|WebSocket: setup / prompt / interrupt| D[Session]
   D --> E[Game engine<br/>deterministic rules]
   D --> F[Persona + director notes<br/>id / en]
-  F --> G[Groq LLM<br/>streaming, scripted fallback]
+  F --> G[Groq LLM<br/>one short answer per turn]
+  G --> I[Gate<br/>checks every sentence]
+  I --> D
+  G -.->|veto only| E
   E --> H[Caller memory<br/>hashed identity]
   D -->|one buffered text token| B
   B -->|ElevenLabs TTS| A
 ```
+
+An English reply is `[one improvised answer] + [authored story line]`. The answer has a budget of 1.5
+seconds and must pass the gate; otherwise an authored answer takes its place. A bare "No." or "Hello."
+gets an authored answer at once, without asking the model.
 
 Replies are buffered and sent as a single text token: sentence-by-sentence tokens made the
 synthesized voice drop words mid-reply in live testing.
@@ -63,7 +74,12 @@ synthesized voice drop words mid-reply in live testing.
 | Caller memory | `src/memory.js` | JSON file. Phone numbers are stored as HMAC-SHA256 hashes with a local secret salt, never in plain text. |
 | LLM adapter (Groq, OpenAI-compatible) | `src/llm/groq.js`, `src/llm/credential.js` | Streaming. The key is never in a file, argument or log. |
 | Mock LLM | `src/llm/mock.js` | Speaks the scripted lines. Used by the tests, needs no network. |
-| Persona and prompts | `src/persona.js` | English and Indonesian. |
+| Persona and prompts | `src/persona.js` | English and Indonesian. Openings that recall the last call. |
+| Improvised answer + authored story | `src/reaction.js` | English reply style: what the model may write, and what it may not. |
+| Gate | `src/gate.js` | Drops sentences that are cut off, give the trick away, name the wrong winner, echo the caller or leave the role. |
+| Second opinion | `src/referee.js` | One yes-or-no question before a player loses over a joke. Veto only. |
+| Call notes | `src/notes.js` | What was heard and answered, for the owner only. In memory unless `KEEP_NOTES_DAYS` is set. |
+| Build fingerprint | `src/build.js` | `GET /health` shows which code is running; compare it with `npm run build-id`. |
 | Speech clean-up | `src/speech.js` | Strips markdown, emoji and stage directions, splits the stream into sentences. |
 | Text simulator (fake Twilio) | `sim/simulator.js`, `sim/scripts/*.json` | Sends `setup`, `prompt`, `interrupt`, `dtmf` like Conversation Relay would. |
 | Tests | `test/*.test.js` | `node:test`, no network. |
@@ -92,7 +108,8 @@ test page).
   Kancil starts less confident against a caller who has beaten him before.
 
 The LLM only *performs* the beat the engine decided. If the LLM is slow, empty or down,
-the scripted line for that beat is spoken instead, so the call never goes silent.
+an authored line is spoken instead, so the call never goes silent. The one thing it may do to the
+story is to keep it going: see "Joking is not losing" above.
 
 ## Two languages
 
@@ -122,6 +139,8 @@ With the real LLM:
 npm start                                   # Groq, model openai/gpt-oss-20b
 GROQ_MODEL=qwen/qwen3.8-27b npm start       # another model
 node scripts/transcript.js sim/scripts/resist-en.json en    # one scripted call, transcript + timings
+node scripts/reactions.js                                   # how the model answers 24 typical callers
+node scripts/second-opinion.js                              # jokes and real surrenders, with and without the referee
 node scripts/measure-groq.js openai/gpt-oss-20b 5 '{"reasoning_effort":"low","max_tokens":400}' en
 ```
 
@@ -131,7 +150,10 @@ Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_
 `DEBUG_TOKEN` (owner-only transcript; unset = transcript address answers 404),
 `LOG_TRANSCRIPTS` (`1` = caller speech in the server log; off by default), `PUBLIC_BASE_URL`, `TWILIO_AUTH_TOKEN`, `TWILIO_ACCOUNT_SID`,
 `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID`, and optionally
-`TWILIO_VOICE_ID`, `CALL_LANG`, `MAX_CALL_MS`, `MAX_CALLS_PER_HOUR` (per caller, default 6),
+`TWILIO_VOICE_ID`, `TWILIO_VOICE_ID_EN` (another voice for English), `STT_MODEL_EN` (for example `flux`),
+`REPLY_STYLE_EN` (`free` = replies written entirely by the model, as in Indonesian), `REACTION_BUDGET_MS`
+(default 1500), `SECOND_OPINION_EN` (`0` = off), `KEEP_NOTES_DAYS` (keep the call notes in `DATA_DIR` for so
+many days; unset = memory only, and a kept file is deleted at the next start), `CALL_LANG`, `MAX_CALL_MS`, `MAX_CALLS_PER_HOUR` (per caller, default 6),
 `MAX_GLOBAL_CALLS_PER_HOUR` (all callers together, default 20),
 `MAX_CONCURRENT_CALLS` (default 3), `MAX_CALLS_PER_DAY` (all callers, rolling 24h,
 default 25), `KILL_SWITCH`. An empty, non-numeric or negative limit value falls
@@ -166,7 +188,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 Latency numbers are from this development machine on 2026-12-12, text only, Groq free tier.
 Test and intent numbers below were re-run 2026-12-22.
 
-- `npm test`: 152 tests, 152 pass, 0 fail (2026-12-22, from a clean clone; mock LLM, no network,
+- `npm test`: 207 tests, 207 pass, 0 fail (2026-12-23, from a clean clone; mock LLM, no network,
   no Groq key needed). `corpus/` and the transcripts named below are tracked in the repo.
 - Caller-intent classifier (`node scripts/intent-accuracy.js`, re-run 2026-12-22 after the
   choice-B fix). "Before" is the first keyword classifier,
@@ -180,9 +202,11 @@ Test and intent numbers below were re-run 2026-12-22.
   - Choice-B set written before the fix (55 English + 55 Indonesian, all 11 tricks):
     before English 45/55, Indonesian 45/55; after 55/55 in both languages,
     0 wrongly-ended games and 0 missed compliance (2026-12-22).
-  - Honest remainder: on a harder external question set the classifier still wrongly
-    ends the game on 8 of 54 utterances (down from 24 of 54 before choice B;
-    external audit, 2026-12-22).
+  - Honest remainder: jokes. On an external set of harder answers the rules wrongly ended the game on
+    8 of 54 (22 Dec 2026). On two new sets of jokes that borrow Kancil's words (`corpus/witty.json`,
+    English, 23 Dec 2026) it was 20 of 52. New rules for joking threats brought that to 10 of 52, but
+    all of the gain is in the first set, and set two, written after the rules, stayed at 9 of 25. Keywords
+    do not get much further than this, which is why the second opinion exists.
   - All utterances are model-written text, not real callers and not real speech-to-text output.
 - New transcripts with the real LLM: `transcripts/groq-fall-id-v2.txt` (Kancil escapes),
   `transcripts/groq-resist-id-v2.txt` and `transcripts/groq-resist-en-v3.txt` (the crocodile wins; in the English
@@ -200,22 +224,22 @@ Test and intent numbers below were re-run 2026-12-22.
 - **No PSTN phone number.** Judges call from the browser page (Twilio Voice JavaScript SDK
   over WebRTC into Conversation Relay); PSTN behaviour (ringing, withheld caller ID,
   carrier audio) is untested and not part of the entry.
-- **English is simulator-tested, Indonesian is voice-tested.** The ID/EN selector is on the call
-  page, but a full live English voice call still needs its own end-to-end check before judging.
+- **The new English reply style has not been heard in a live call yet** (written 23 Dec 2026). The two
+  live English calls so far used replies written entirely by the model.
 - **Voice can stutter on a weak mobile signal.** In live Indonesian testing the conversation and
   tone were rated right, with occasional signal-like drops between phrases. Replies are already
   buffered into one text token; the remaining drops appear network-side and are not fully solved.
-- **Speech latency is only partly measured.** The numbers above are LLM only. Speech-to-text,
-  text-to-speech and the network add to them, and no end-to-end latency budget has been measured.
+- **Speech latency is only partly measured.** The numbers above are LLM only. In one recorded live English
+  call (23 Dec 2026) about 1.8 seconds passed, in the median, between the caller's last word and Kancil's
+  first; most of that is speech-to-text, text-to-speech and the network.
 - **Intent detection is keyword based** and will misread sarcasm, long sentences and unusual
-  wording (8 of 54 on the harder external set above). A refusal always wins over a stray
+  wording (see the jokes above). A refusal always wins over a stray
   "okay", and a question alone never ends the game, by design.
-- **Memory is one JSON file** written synchronously, and on the current host its disk is not
-  guaranteed across redeploys. Fine for a demo, not for many simultaneous calls; returning-caller
-  memory may reset after a redeploy.
-- **Groq free-tier limits are real.** Per-model fallback on HTTP 429 plus scripted lines keep a
-  call alive, but a long judging session could still exhaust the free quota and fall back to
-  scripted lines more often.
+- **Memory is one JSON file** written synchronously. Fine for a demo, not for many simultaneous calls.
+  The live host keeps it on a persistent volume, so it should survive sleep and redeploys.
+- **Groq free-tier limits are real.** A hundred requests a day and ten a minute per model, three models.
+  The seven-turn test call `sim/scripts/live-en.json` used to cost seven requests and now costs two. When the
+  quota is gone, authored answers take over and the call goes on.
 - **Silence and `end` timing are partly verified.** The 25 second idle nudge, empty-transcript
   handling and the wait before sending `end` work in live browser calls, but their exact
   behaviour under every Conversation Relay edge case is not proven.

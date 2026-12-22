@@ -47,7 +47,8 @@ export class GroqLLM {
     this.lastTiming = null;
   }
 
-  async *stream({ messages, signal }) {
+  /** `info` is optional; it is filled with { model, finishReason } while streaming. */
+  async *stream({ messages, signal, info = {}, temperature }) {
     let lastErr = null;
     for (const model of this.models) {
       const until = this.cooldownUntil.get(model);
@@ -55,7 +56,7 @@ export class GroqLLM {
       if (until !== undefined) this.cooldownUntil.delete(model);
       let yielded = false;
       try {
-        for await (const delta of this.streamModel(model, { messages, signal })) { yielded = true; yield delta; }
+        for await (const delta of this.streamModel(model, { messages, signal, info, temperature })) { yielded = true; yield delta; }
         return;
       } catch (err) {
         if (yielded || signal?.aborted) throw err;
@@ -66,7 +67,7 @@ export class GroqLLM {
     throw lastErr ?? new RateLimitError('All Groq models are rate limited');
   }
 
-  async *streamModel(model, { messages, signal }) {
+  async *streamModel(model, { messages, signal, info = {}, temperature = this.temperature }) {
     const ctl = new AbortController();
     const onAbort = () => ctl.abort(signal.reason);
     if (signal) {
@@ -93,7 +94,7 @@ export class GroqLLM {
           messages,
           stream: true,
           max_tokens: this.maxTokens,
-          temperature: this.temperature,
+          temperature,
           // Hidden reasoning counts against max_tokens: with 400 a live reply stopped mid-sentence (23 Dec 2026).
           ...(model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low', max_tokens: 1000 } : this.extraBody),
         }),
@@ -119,10 +120,10 @@ export class GroqLLM {
           try {
             const choice = JSON.parse(data).choices?.[0];
             delta = choice?.delta?.content;
-            if (choice?.finish_reason) timing.finishReason = choice.finish_reason;
+            if (choice?.finish_reason) { timing.finishReason = choice.finish_reason; info.finishReason = choice.finish_reason; }
           } catch { continue; }
           if (typeof delta === 'string' && delta.length) {
-            if (timing.firstTokenMs === null) { timing.firstTokenMs = performance.now() - t0; clearTimeout(watchdog); }
+            if (timing.firstTokenMs === null) { timing.firstTokenMs = performance.now() - t0; info.model = model; clearTimeout(watchdog); }
             timing.chars += delta.length;
             yield delta;
           }
