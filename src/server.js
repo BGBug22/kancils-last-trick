@@ -82,6 +82,8 @@ export function configFromEnv(env = process.env, onWarn) {
     // -v4 model with lower stability (0.35) for a more expressive, less
     // stiff delivery; format per Twilio voice-configuration docs.
     voice: env.TWILIO_VOICE_ID ?? 'gmnazjXOFoOcWA59sd5m-v4-0.35_0.8',
+    // English voice override; empty/unset keeps the previous English voice.
+    voiceEn: env.TWILIO_VOICE_ID_EN || 'UgBBYS2sOqTuMpoF3BR0-v4-0.35_0.8',
     lang: env.CALL_LANG ?? 'id-ID',
     killSwitch: env.KILL_SWITCH === '1',
     requireGuards: env.REQUIRE_GUARDS === '1',
@@ -231,9 +233,9 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         res.end(conversationRelayTwiml({
           wsUrl,
           lang: wantEn ? 'en-US' : g.lang,
-          // English judges get Twilio's default ElevenLabs voice; Indonesian
-          // callers keep Kira. Voice is fixed at TwiML time per call.
-          voice: wantEn ? 'UgBBYS2sOqTuMpoF3BR0-v4-0.35_0.8' : (g.voice || undefined),
+          // English voice comes from TWILIO_VOICE_ID_EN (see configFromEnv);
+          // Indonesian callers keep Kira. Voice is fixed at TwiML time per call.
+          voice: wantEn ? g.voiceEn : (g.voice || undefined),
           customParameters: { lang: wantEn ? 'en' : (g.lang.startsWith('id') ? 'id' : 'en') },
         }));
         return;
