@@ -6,7 +6,18 @@ const ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 export class RateLimitError extends Error {
-  constructor(msg) { super(msg); this.name = 'RateLimitError'; this.status = 429; }
+  constructor(msg, retryAfterMs = null) {
+    super(msg); this.name = 'RateLimitError'; this.status = 429; this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/** Retry-After is either delay-seconds or an HTTP date; null when absent/invalid. */
+export function parseRetryAfterMs(value, nowMs = Date.now()) {
+  if (!value) return null;
+  const secs = Number(value);
+  if (Number.isFinite(secs) && secs >= 0) return Math.round(secs * 1000);
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? null : Math.max(0, at - nowMs);
 }
 
 export class GroqLLM {
@@ -15,7 +26,7 @@ export class GroqLLM {
    * @param {string} o.model
    * @param {object} [o.extraBody] provider-specific body fields (for example reasoning controls)
    */
-  constructor({ model, models, maxTokens = 160, temperature = 0.8, extraBody = {}, firstTokenTimeoutMs = 6000, fetchImpl } = {}) {
+  constructor({ model, models, maxTokens = 160, temperature = 0.8, extraBody = {}, firstTokenTimeoutMs = 6000, fetchImpl, now = Date.now, defaultCooldownMs = 60_000, authorizationImpl = groqAuthorization } = {}) {
     if (!model && !models?.length) throw new Error('GroqLLM needs a model id');
     // Free-tier limits are per model, so a 429 on the primary falls through
     // to the next model instead of silencing Kancil mid-call.
@@ -23,7 +34,12 @@ export class GroqLLM {
     this.name = `groq:${this.models.join('>')}`;
     this.model = this.models[0];
     this.fetchImpl = fetchImpl ?? fetch;
-    this.exhausted = new Set();
+    // Per-model cooldown expiry (ms epoch). A 429 parks a model only until
+    // Retry-After (or the default cooldown), never for the process lifetime.
+    this.cooldownUntil = new Map();
+    this.now = now;
+    this.defaultCooldownMs = defaultCooldownMs;
+    this.authorizationImpl = authorizationImpl;
     this.maxTokens = maxTokens;
     this.temperature = temperature;
     this.extraBody = extraBody;
@@ -34,7 +50,9 @@ export class GroqLLM {
   async *stream({ messages, signal }) {
     let lastErr = null;
     for (const model of this.models) {
-      if (this.exhausted.has(model)) continue;
+      const until = this.cooldownUntil.get(model);
+      if (until !== undefined && until > this.now()) continue;
+      if (until !== undefined) this.cooldownUntil.delete(model);
       let yielded = false;
       try {
         for await (const delta of this.streamModel(model, { messages, signal })) { yielded = true; yield delta; }
@@ -42,7 +60,7 @@ export class GroqLLM {
       } catch (err) {
         if (yielded || signal?.aborted) throw err;
         lastErr = err;
-        if (err instanceof RateLimitError) this.exhausted.add(model);
+        if (err instanceof RateLimitError) this.cooldownUntil.set(model, this.now() + (err.retryAfterMs ?? this.defaultCooldownMs));
       }
     }
     throw lastErr ?? new RateLimitError('All Groq models are rate limited');
@@ -65,7 +83,7 @@ export class GroqLLM {
         redirect: 'error',
         signal: ctl.signal,
         headers: {
-          Authorization: await groqAuthorization(),
+          Authorization: await this.authorizationImpl(),
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
           'User-Agent': UA,
@@ -80,7 +98,8 @@ export class GroqLLM {
         }),
       });
       if (res.status === 429) {
-        throw new RateLimitError(`Groq HTTP 429 (${model}): ${(await res.text()).slice(0, 200)}`);
+        const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'), this.now());
+        throw new RateLimitError(`Groq HTTP 429 (${model}): ${(await res.text()).slice(0, 200)}`, retryAfterMs);
       }
       if (!res.ok) throw new Error(`Groq HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
 
