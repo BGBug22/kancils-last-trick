@@ -113,7 +113,9 @@ test('what the caller would naturally answer to each Indonesian pitch is underst
     'count-to-ten': 'Siapa takut. Satu, dua, tiga',
   };
   for (const t of ALL) {
-    assert.equal(classifyIntent(says[t.id], t, 'id'), 'fall', `${t.id}: ${says[t.id]}`);
+    // Choice B (audit 4): a bare question about the trick is neutral, not compliance.
+    const expect = t.id === 'tree-root' ? 'neutral' : 'fall';
+    assert.equal(classifyIntent(says[t.id], t, 'id'), expect, `${t.id}: ${says[t.id]}`);
     assert.equal(classifyIntent('Halah, akal-akalanmu saja', t, 'id'), 'resist', t.id);
     assert.equal(classifyIntent('Maksudnya gimana?', t, 'id'), 'neutral', t.id);
   }

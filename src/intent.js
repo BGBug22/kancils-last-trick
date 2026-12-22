@@ -67,7 +67,7 @@ const NEG = set('tidak jangan bukan belum tanpa hampir nyaris ogah emoh enggan m
 const AUX = set(`akan bakal mau pernah bisa sudi perlu usah harap ingin lagi ada jadi juga masih tetap sampai mudah gampang
   will would do did does am is are was be been going to ever even just really still want about can could have that so easily`);
 const PRON = set('aku kamu i you we kita dia he');
-const QWORD_LEAD = set('kenapa mengapa ngapain apakah haruskah harus masa should why must what shall');
+const QWORD_LEAD = set('kenapa mengapa ngapain apakah haruskah harus masa apa siapa mana kapan bagaimana berapa should why must what shall who where when which how');
 const DOUBT_LEAD = set('beneran benaran benarkah masa yakin serius really seriously sungguh');
 const COND = set('kalau jika bila seandainya andai if unless');
 const ASK = set(`terus lalu lanjut lanjutkan apa siapa mana kapan kenapa bagaimana berapa what who where when why how which then and`);
@@ -109,7 +109,9 @@ const THREAT = rx([
   '(?:makan|santap|telan|gigit|kunyah|caplok|terkam) (?:saja )?kamu', '(?:me)?makanmu', 'menelanmu', 'menggigitmu', 'menyantapmu',
   'makan (?:malam|siang)ku', 'santapanku', 'jadi santapan',
   '(?:eat|eating|bite|biting|swallow|swallowing|chew|chewing|devour|gobble) you', 'i will eat', 'time to eat',
-  'you are (?:my )?(?:dinner|lunch|supper|breakfast|snack|food|meal)', 'dinner ?time',
+  '(?:while|when) i (?:chew|eat|bite|swallow)', 'i am (?:chewing|eating|biting|swallowing)', 'bite (?:both|down)',
+  'you are (?:still )?(?:my )?(?:dinner|lunch|supper|breakfast|snack|food|meal)', 'dinner ?time',
+  '(?:dinner|lunch) (?:is )?(?:starting|today|now)', 'my stomach', 'masuk perutku', 'makananku', 'perutku saja',
 ].join('|'));
 const VICTIM = rx([
   'tertipu', 'ketipu', 'ditipu', 'kena tipu', 'dibohongi', 'dikibuli', 'dikadali', 'terkecoh', 'termakan',
@@ -129,6 +131,7 @@ const REFUSE = rx([
   'not opening', 'there is no', 'do not care', 'tidak peduli', 'bodo amat', 'masa bodoh',
   'not going anywhere', 'going nowhere', 'tidak (?:akan |bakal |boleh )?ke mana saja', 'tetap di (?:mulutku|sini|situ)',
   'will not', 'would not', 'refuse', 'no way', 'no chance', 'not a chance', 'not happening', 'not going to', 'forget it',
+  'fetch it yourself', 'do it yourself', 'ambil sendiri', 'cari sendiri', 'i am not moving', 'aku tidak bergerak', 'tidak bergerak', 'stay shut', 'stays shut', 'remain shut',
   'never', 'nope', 'no thanks', 'no more', 'not today',
 ].join('|'));
 const HUSH = rx([
@@ -149,6 +152,26 @@ const AGREE = rx([
   'iya', 'oke', 'baik', 'baiklah', 'okelah', 'bolehlah', 'boleh', 'silakan', 'setuju', 'sip', 'siap', 'ayo', 'monggo', 'ya sudah',
   'betul', 'yes', 'yeah', 'yep', 'sure', 'fine', 'all right', 'deal', 'agreed',
 ].join('|'));
+
+// Choice B: short/ambiguous trick phrases (a noun, a time, a count fragment, a
+// perception request, a wh-phrase, any single word) only count as compliance
+// with a clear sign of going along elsewhere in the utterance. A phrase that
+// describes the caller's own action ("hold the rock", "pukul gong") is strong.
+const WEAK_PHRASE = new Set(`my river|next month|one two|real leg|other leg|real one|other one|last wish|one song|farewell song|my wish|show me|show him|hurry back|be quick|get some|for being honest|bulan depan|satu dua|yang asli|kaki asli|kaki satunya|yang satunya|permintaan terakhir|satu lagu|lagu perpisahan|cepat kembali|cepat balik|jangan lama|lebih gemuk|gemuk dulu|habis durian|kamu jujur|coba lihat`.split('|'));
+const GRANT_VERB = set('sing fetch hurry nyanyi bernyanyi menyanyi ambil');
+const COMMIT = rx('i will|let me|i am going to|i am turning|i am letting|aku akan|biar aku|biar ku[a-z]*|akan ku|silakan|go ahead|aku (?:lihat|menoleh|nengok|menengok|tutup|pukul|lawan|hajar|ambil|panggil|tahan|pegang|hitung|buka)');
+const COUNT_WORD = new Set(NUMS.split('|'));
+const IMPERATIVE_STRONG = set('tengok menengok menoleh baris berjajar berbaris carilah nyanyilah');
+function isWeakPhrase(text, toks, h) {
+  if (h.len === 1) return !/^ku/.test(text) && !IMPERATIVE_STRONG.has(text);
+  const parts = text.split(' ');
+  // "one two" mentioned is weak; actually counting on ("one two three") is the act itself
+  if (parts.every((w) => COUNT_WORD.has(w))) return !COUNT_WORD.has(toks[h.at + h.len]);
+  if (WEAK_PHRASE.has(text)) return true;
+  if (/^(?:show me|show him|tunjukkan)\b/.test(text)) return true;
+  if (parts.some((w) => WH.has(w))) return true;
+  return false;
+}
 
 /** Token index and length of every match of `re` in a clause string that starts and ends with a space. */
 function hits(s, re) {
@@ -225,6 +248,8 @@ export function analyzeIntent(text, trick, lang = 'en') {
   let deferred = false;
   let urgent = false;
   const threats = [];
+  const commitClauses = new Set();
+  const clauseToks = [];
 
   clauses.forEach((c, ci) => {
     const { toks } = c;
@@ -232,11 +257,13 @@ export function analyzeIntent(text, trick, lang = 'en') {
     const used = new Array(toks.length).fill(false);
     const free = (h) => { for (let i = h.at; i < h.at + h.len; i += 1) if (used[i]) return false; return true; };
     const take = (h) => { for (let i = h.at; i < h.at + h.len; i += 1) used[i] = true; };
-    const add = (k, h, why) => events.push({ k, ci, at: h.at, why, turn: c.turn });
+    const add = (k, h, why, extra = {}) => events.push({ k, ci, at: h.at, why, turn: c.turn, ...extra });
 
     if (hits(s, HEDGE).length) hedge = true;
     if (hits(s, DEFER).length) deferred = true;
     if (hits(s, NOW).length) urgent = true;
+    clauseToks[ci] = toks;
+    if (!c.question && hits(s, COMMIT).length) commitClauses.add(ci);
     const hasCond = toks.some((w) => COND.has(w));
     if (hasCond) conditional = true;
     const lead = toks.find((w) => !FILLER.has(w));
@@ -250,7 +277,7 @@ export function analyzeIntent(text, trick, lang = 'en') {
     const put = (k, h, why, extra = {}) => { take(h); local.push({ k, h, why, ...extra }); };
 
     for (const h of hits(s, OK_IDIOM)) if (free(h) && toks.slice(0, h.at).every((w) => FILLER.has(w))) put('W', h, 'ok-idiom', { phrase: true });
-    if (phraseRe) for (const h of hits(s, phraseRe)) if (free(h)) put('S', h, 'trick-phrase', { phrase: true, hasWh: toks.slice(h.at, h.at + h.len).some((w) => WH.has(w)) });
+    if (phraseRe) for (const h of hits(s, phraseRe)) if (free(h)) put('S', h, 'trick-phrase', { phrase: true, weak: isWeakPhrase(toks.slice(h.at, h.at + h.len).join(' '), toks, h), hasWh: toks.slice(h.at, h.at + h.len).some((w) => WH.has(w)) });
     for (const h of hits(s, THREAT)) if (free(h)) put('T', h, 'threat');
     for (const h of rhetorical) if (free(h)) put('R', h, 'rhetorical');
     for (const h of hits(s, VICTIM)) if (free(h)) put('R', h, 'will-not-be-fooled');
@@ -279,8 +306,8 @@ export function analyzeIntent(text, trick, lang = 'en') {
       if (neg >= 0) negatorsUsed.add(neg);
       if (e.k === 'S' || e.k === 'W') {
         if (neg >= 0 || before) add('R', e.h, `not-${e.why}`);
-        else if (doubting || (asking && !e.phrase) || (wh && !e.hasWh)) continue;
-        else add(e.k, e.h, e.why);
+        else if (doubting || ((asking || (wh && !e.hasWh)) && (e.weak || !commitClauses.has(ci)))) continue;
+        else add(e.k, e.h, e.why, { weak: Boolean(e.weak), asking });
       } else if (e.k === 'A') {
         if (neg >= 0 && toks[neg] !== 'jangan') continue;      // "kamu nggak bohong kan?" is not an accusation
         if (wh && !rhetorical.length) continue;                // "yang bohong yang mana?" asks, it does not accuse
@@ -320,8 +347,43 @@ export function analyzeIntent(text, trick, lang = 'en') {
     c.unknown = toks.filter((w, i) => !used[i] && !FILLER.has(w) && !AUX.has(w) && !PRON.has(w) && !ASK.has(w) && !OBJ.has(w) && w !== 'ya').length;
   });
 
+  // A trick phrase merely mentioned inside mockery/accusation ("yeah right,
+  // count us") is not compliance.
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const e = events[i];
+    if (e.why !== 'trick-phrase') continue;
+    const mocked = events.some((x) => x.ci === e.ci && x.k === 'R' && (x.why === 'accuse' || x.why === 'rhetorical'));
+    if (mocked && !commitClauses.has(e.ci)) events.splice(i, 1);
+  }
+
+  // Choice B sign check: a weak phrase counts only with a clear sign of going
+  // along in a non-question clause (agreement, release/belief, a strong trick
+  // phrase, an explicit commitment), or as a granting imperative with nothing
+  // against it ("Sing then", "Nyanyi saja"). Otherwise it is just a mention.
+  const sign = commitClauses.size > 0
+    || events.some((e) => (e.k === 'W' || e.k === 'S') && !e.weak && !e.asking);
+  const strongSign = commitClauses.size > 0
+    || events.some((e) => e.k === 'S' && !e.weak && !e.asking);
+  const particleSign = clauses.some((c) => !c.question && c.toks.some((w) => w === 'then' || w === 'saja' || w === 'deh')
+    && !c.toks.some((w) => w !== 'then' && ASK.has(w)));
+  const against = events.some((e) => e.k === 'R' && e.why !== 'hush') || threats.length > 0;
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const e = events[i];
+    if (e.k !== 'S' || !e.weak) continue;
+    const toks = clauseToks[e.ci] ?? [];
+    const first = toks.find((w) => !FILLER.has(w));
+    const grant = !against && (GRANT_VERB.has(first) || (first === 'cepat' && e.at <= 2));
+    const particle = particleSign;
+    if (!sign && !grant && !particle) events.splice(i, 1);
+  }
+  // "diam dulu" while complying ("aku lepas akar ini, diam dulu ya") is an
+  // instruction to hold still, not a refusal; a real hush has no compliance.
+  if (strongSign && !against) {
+    for (let i = events.length - 1; i >= 0; i -= 1) if (events[i].why === 'hush') events.splice(i, 1);
+  }
+
   // A threat is a refusal unless it is deferred ("kumakan bulan depan"), conditional, or part of doing what Kancil asked.
-  const obeys = events.some((e) => e.k === 'S' && e.why === 'trick-phrase');
+  const obeys = events.some((e) => e.k === 'S' && e.why === 'trick-phrase' && !e.weak);
   if (!conditional && (urgent || !(deferred || obeys))) for (const t of threats) events.push({ k: 'R', ci: t.ci, at: t.h.at, why: 'threat', turn: clauses[t.ci].turn });
   events.sort((a, b) => a.ci - b.ci || a.at - b.at);
 
@@ -334,7 +396,7 @@ function decide(events, clauses, hedge) {
   const falls = events.filter((e) => e.k !== 'R');
   const resists = events.filter((e) => e.k === 'R');
   if (resists.length === 0) {
-    if (hedge) return 'neutral';
+    if (hedge && falls.every((e) => e.k === 'W' || e.why === 'believe')) return 'neutral';
     if (falls.every((e) => e.k === 'W')) {
       // a bare "oke" inside a longer remark is a listening noise, not a decision
       if (clauses.reduce((n, c) => n + (c.cond ? 0 : c.unknown), 0) > 1) return 'neutral';
@@ -347,7 +409,7 @@ function decide(events, clauses, hedge) {
     return 'fall';
   }
   if (falls.length === 0) return 'resist';
-  if (hedge) return 'neutral';
+  if (hedge && falls.every((e) => e.k === 'W' || e.why === 'believe')) return 'neutral';
   const last = events.at(-1);
   if (last.k === 'R') return 'resist';
   // The caller refused first and agreed afterwards. Only a clear turn ("tapi yaudah", "but fine") makes that a change of mind.

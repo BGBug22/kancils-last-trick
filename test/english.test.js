@@ -78,7 +78,9 @@ test('what the caller would naturally answer to each English pitch is understood
     'count-to-ten': 'You are on. One, two, three',
   };
   for (const t of ALL) {
-    assert.equal(classifyIntent(says[t.id], t, 'en'), 'fall', `${t.id}: ${says[t.id]}`);
+    // Choice B (audit 4): a bare question about the trick is neutral, not compliance.
+    const expect = t.id === 'tree-root' ? 'neutral' : 'fall';
+    assert.equal(classifyIntent(says[t.id], t, 'en'), expect, `${t.id}: ${says[t.id]}`);
     assert.equal(classifyIntent('Nice try, liar', t, 'en'), 'resist', t.id);
     assert.equal(classifyIntent('What do you mean?', t, 'en'), 'neutral', t.id);
   }
