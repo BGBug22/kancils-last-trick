@@ -94,7 +94,8 @@ export class GroqLLM {
           stream: true,
           max_tokens: this.maxTokens,
           temperature: this.temperature,
-          ...(model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low', max_tokens: 400 } : this.extraBody),
+          // Hidden reasoning counts against max_tokens: with 400 a live reply stopped mid-sentence (23 Dec 2026).
+          ...(model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low', max_tokens: 1000 } : this.extraBody),
         }),
       });
       if (res.status === 429) {
@@ -115,7 +116,11 @@ export class GroqLLM {
           const data = line.slice(5).trim();
           if (data === '[DONE]') { timing.totalMs = performance.now() - t0; return; }
           let delta;
-          try { delta = JSON.parse(data).choices?.[0]?.delta?.content; } catch { continue; }
+          try {
+            const choice = JSON.parse(data).choices?.[0];
+            delta = choice?.delta?.content;
+            if (choice?.finish_reason) timing.finishReason = choice.finish_reason;
+          } catch { continue; }
           if (typeof delta === 'string' && delta.length) {
             if (timing.firstTokenMs === null) { timing.firstTokenMs = performance.now() - t0; clearTimeout(watchdog); }
             timing.chars += delta.length;

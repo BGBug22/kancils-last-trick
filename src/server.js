@@ -84,6 +84,9 @@ export function configFromEnv(env = process.env, onWarn) {
     voice: env.TWILIO_VOICE_ID ?? 'gmnazjXOFoOcWA59sd5m-v4-0.35_0.8',
     // English voice override; empty/unset keeps the previous English voice.
     voiceEn: env.TWILIO_VOICE_ID_EN || 'UgBBYS2sOqTuMpoF3BR0-v4-0.35_0.8',
+    // Optional English speech-to-text model, for example "flux" (Deepgram, detects the end of a
+    // turn itself). Empty keeps Twilio's default. Flux has no Indonesian, so that side never uses it.
+    sttModelEn: env.STT_MODEL_EN || '',
     lang: env.CALL_LANG ?? 'id-ID',
     killSwitch: env.KILL_SWITCH === '1',
     requireGuards: env.REQUIRE_GUARDS === '1',
@@ -137,11 +140,11 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
   // log itself carries no caller/Kancil speech unless LOG_TRANSCRIPTS=1.
   const debugLog = [];
   const logger = (event, data = {}) => {
-    if (['call_start', 'caller', 'kancil', 'interrupt', 'llm_fallback', 'call_end', 'twilio_error'].includes(event)) {
+    if (['call_start', 'caller', 'kancil', 'interrupt', 'llm_gate', 'llm_fallback', 'call_end', 'twilio_error'].includes(event)) {
       debugLog.push({ t: new Date().toISOString(), event, ...data });
       if (debugLog.length > 200) debugLog.splice(0, debugLog.length - 200);
     }
-    if (!g.logTranscripts && (event === 'caller' || event === 'kancil') && 'text' in data) {
+    if (!g.logTranscripts && (event === 'caller' || event === 'kancil' || event === 'llm_gate') && 'text' in data) {
       const { text, ...rest } = data;
       baseLogger(event, { ...rest, chars: String(text ?? '').length });
       return;
@@ -236,6 +239,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
           // English voice comes from TWILIO_VOICE_ID_EN (see configFromEnv);
           // Indonesian callers keep Kira. Voice is fixed at TwiML time per call.
           voice: wantEn ? g.voiceEn : (g.voice || undefined),
+          ...(wantEn && g.sttModelEn ? { transcriptionProvider: 'Deepgram', speechModel: g.sttModelEn } : {}),
           customParameters: { lang: wantEn ? 'en' : (g.lang.startsWith('id') ? 'id' : 'en') },
         }));
         return;

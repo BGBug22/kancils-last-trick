@@ -1,0 +1,9 @@
+[
+  { "say": "Hello." },
+  { "say": "Why?" },
+  { "interruptAfter": 1 },
+  { "say": "No. I will eat you." },
+  { "say": "Nice try." },
+  { "say": "No." },
+  { "say": "No." }
+]

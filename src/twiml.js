@@ -13,10 +13,12 @@ const esc = (s) => String(s)
  * @param {string} o.wsUrl        public wss:// URL of our relay socket (includes secret path token)
  * @param {string} [o.lang]       BCP-47 language for transcription + speech (default id-ID)
  * @param {string} [o.voice]      TTS voice name; omitted = Twilio default for the language
+ * @param {string} [o.transcriptionProvider] speech-to-text provider, sent only together with speechModel
+ * @param {string} [o.speechModel] speech-to-text model
  * @param {string} [o.welcomeGreeting]
  * @param {object} [o.customParameters] passed through to the setup message
  */
-export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvider = 'ElevenLabs', welcomeGreeting, customParameters = {} }) {
+export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvider = 'ElevenLabs', transcriptionProvider, speechModel, welcomeGreeting, customParameters = {} }) {
   if (!wsUrl) throw new TypeError('wsUrl is required');
   const attrs = [
     `url="${esc(wsUrl)}"`,
@@ -25,6 +27,7 @@ export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvid
     `ttsLanguage="${esc(lang)}"`,
   ];
   if (voice) attrs.push(`ttsProvider="${esc(ttsProvider)}"`, `voice="${esc(voice)}"`);
+  if (transcriptionProvider && speechModel) attrs.push(`transcriptionProvider="${esc(transcriptionProvider)}"`, `speechModel="${esc(speechModel)}"`);
   if (welcomeGreeting) attrs.push(`welcomeGreeting="${esc(welcomeGreeting)}"`);
   attrs.push('interruptible="any"', 'dtmfDetection="true"');
   const params = Object.entries(customParameters)

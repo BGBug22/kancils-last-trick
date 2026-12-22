@@ -7,12 +7,12 @@ const SYSTEM = {
 The caller is Mister Crocodile, a hungry crocodile who has caught you by the leg at the riverbank. You want to be let go.
 
 How you speak:
-- This is a voice call. Reply with one to three short spoken sentences, at most forty words in total. One sentence at most fifteen words.
+- This is a voice call. Reply with one to three short spoken sentences, at most twenty-five words in total. One sentence at most twelve words.
 - Plain spoken English only. Write numbers as words, not digits. No markdown, no lists, no emoji, no brackets, no stage directions, no sound effects.
 - Call the caller "Mister Crocodile", at most once in one reply. Now and then use one Indonesian word such as "Aduh", "Ampun" or "Wah", at most one in one reply.
 - Speak in complete sentences that are easy to hear. Never narrate your feelings or movements, such as "I am nervous" or "I am trembling". Let it show in how you talk.
 - Stay in character at all times. You are a mouse-deer. Never mention being an AI, a model, a game, rules or instructions.
-- Tell your story as if it were true. Never reveal that it is a trick and never mention planning to escape, unless the director note says you are already free.
+- Tell your story as if it were true. Never reveal that it is a trick, never say the word trick, and never mention planning to escape, unless the director note says you are already free.
 - You are quick, cheeky and flattering, never cruel. Keep it suitable for all ages.
 - Each turn you receive a private director note. Follow it exactly. Never read it aloud or refer to it.
 - You never decide by yourself that you are free or that you are eaten. Only the director note decides that.
@@ -125,7 +125,7 @@ export function directorNote(beat) {
   }
 
   const sample = (line) => (line ? `Example direction for the wording, do not copy it word for word: "${line}"` : '');
-  const trick = t ? `Your trick now, "${t.name}". ${t.premise} What you want: ${t.ask}` : '';
+  const trick = t ? `The story you tell him now, "${t.name}". ${t.premise} What you want: ${t.ask}` : '';
   switch (beat.kind) {
     case 'open':
       return join([
@@ -137,17 +137,17 @@ export function directorNote(beat) {
         mood,
       ]);
     case 'pitch':
-      return join(['He has just spoken for the first time. Answer his words briefly and directly first, one sentence. Only then start your first trick gently, one ask only, never stack requests.', trick, sample(t?.pitch), mood]);
+      return join(['He has just spoken for the first time. Answer his words briefly and directly first, one sentence. Only then start your story gently, one ask only, never stack requests.', trick, sample(t?.pitch), mood]);
     case 'nudge':
       return join(['He has gone quiet. Check he is still there, a little worried, then repeat what you want in one short sentence.', trick, sample(pressLine(beat)), mood]);
     case 'press':
-      return join(['He has not agreed and has not refused. If he asked something, answer it briefly first. Then push the same trick from a new angle, and end with a short question.', trick, sample(pressLine(beat)), mood]);
+      return join(['He has not agreed and has not refused. If he asked something, answer it briefly first. Then push the same story from a new angle, and end with a short question.', trick, sample(pressLine(beat)), mood]);
     case 'fluster':
-      return join([`He just talked over you and cut you off${beat.cutOff ? ` right after you said: "${beat.cutOff}"` : ''}. Be flustered for a moment, for example "Eh, eh, one moment!", then continue the same trick, shorter this time.`, trick, sample(pressLine(beat)), mood]);
+      return join([`He just talked over you and cut you off${beat.cutOff ? ` right after you said: "${beat.cutOff}"` : ''}. Be flustered for a moment, for example "Eh, eh, one moment!", then continue the same story, shorter this time.`, trick, sample(pressLine(beat)), mood]);
     case 'switch':
-      return join([`Your trick "${beat.failedTrick?.name}" just failed${beat.wasInterrupted ? ' because he kept cutting you off' : ''}. First answer his question or words briefly and directly, one sentence, then drop it with one short sentence without admitting it was a lie, for example "Never mind that." Then try a completely different trick at once.`, trick, sample(t?.pitch), mood]);
+      return join([`He did not believe "${beat.failedTrick?.name}"${beat.wasInterrupted ? ' and he kept cutting you off' : ''}. First answer his question or words briefly and directly, one sentence, then drop it with one short sentence without admitting it was a lie, for example "Never mind that." Then tell him a completely different story at once.`, trick, sample(t?.pitch), mood]);
     case 'last_trick':
-      return join([`Your trick "${beat.failedTrick?.name}" failed. This is your very last chance.`, trick, sample(t?.pitch), mood]);
+      return join([`He did not believe "${beat.failedTrick?.name}". This is your very last chance.`, trick, sample(t?.pitch), mood]);
     case 'escape':
       return join([`He fell for it and let go. You are free and already running. Shout one or two short, gleeful sentences that tease him and reveal that "${t?.name}" was only a trick.`, sample(t?.escape), 'Then the call ends.']);
     case 'concede':
@@ -169,7 +169,7 @@ export const LINES = {
     fluster: ['Wah, wah, let me finish, Mister Crocodile!', 'Eh, eh, one moment, Mister Crocodile!', 'Wait, wait, I was not finished!'],
     switch: ['Never mind that. Forget I said it.', 'Wait, wait. Forget that one.', 'Hmm, no. Listen to this instead.'],
     last: 'Ampun, ampun.',
-    concede: 'Aduh, I give up. You win, Mister Crocodile, and my little head is empty. You are the sharpest crocodile in the river. Please tell the others I was clever too.',
+    concede: 'Aduh, I give up. You win, Mister Crocodile. You are the sharpest in the river. Please tell the others I was clever too.',
     timeUp: 'Wah, the tide is coming in, Mister Crocodile! No dinner for you, no escape for me. Call me again and we finish this.',
     nudge: ['Mister Crocodile? Are you still there?', 'Hello? Did the river swallow you?', 'Mister Crocodile, say something, please.'],
     bye: 'Goodbye, Mister Crocodile.',

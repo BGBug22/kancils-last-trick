@@ -4,6 +4,7 @@
 import { Game } from './game.js';
 import { buildMessages, scriptedLine } from './persona.js';
 import { SentenceSplitter, sanitizeForSpeech, harmonizeIndonesian, dropRepeatedAddress } from './speech.js';
+import { gateReply } from './gate.js';
 import { textMessage, endMessage } from './protocol.js';
 import { detectLang, normalizeLang } from './intent.js';
 
@@ -54,7 +55,7 @@ export class CallSession {
     this.idleTimer = null;
     this.idleNudges = 0;
     this.endTimer = null;
-    this.stats = { turns: 0, llmFallbacks: 0, firstTokenMs: [] };
+    this.stats = { turns: 0, llmFallbacks: 0, gateDrops: 0, firstTokenMs: [] };
   }
 
   /** Feed one validated inbound message. Returns a promise that settles when the reply (if any) has been sent. */
@@ -215,11 +216,27 @@ export class CallSession {
       return;
     }
 
-    if (pending === null && spoken.length === 0) {
-      // The LLM gave us nothing usable (error, timeout, empty answer): use the scripted line.
+    // Nothing the model wrote is spoken before the gate has read it (see gate.js).
+    // The reply is already complete here, so the check costs no waiting time.
+    if (pending !== null) { spoken.push(pending); pending = null; }
+    let rejected = false;
+    if (spoken.length) {
+      const verdict = gateReply(spoken, beat, callerText);
+      if (verdict.dropped.length) {
+        this.stats.gateDrops += verdict.dropped.length;
+        this.log('llm_gate', { beat: beat.kind, trick: beat.trick?.id, action: verdict.ok ? 'dropped' : 'scripted', reasons: verdict.dropped.map((d) => d.reason), text: verdict.dropped.map((d) => d.text).filter(Boolean).join(' | ') });
+      }
+      rejected = !verdict.ok;
+      spoken.length = 0;
+      spoken.push(...verdict.sentences);
+      if (rejected) address.seen = false;
+    }
+
+    if (spoken.length === 0) {
+      // The LLM gave us nothing usable (error, timeout, empty answer, rejected by the gate): use the scripted line.
       source = 'script';
       this.stats.llmFallbacks += 1;
-      this.log('llm_fallback', { reason: failed ? String(failed.message).replace(/\borg_[A-Za-z0-9]+/g, 'org_[redacted]').slice(0, 160) : 'empty reply', beat: beat.kind });
+      this.log('llm_fallback', { reason: failed ? String(failed.message).replace(/\borg_[A-Za-z0-9]+/g, 'org_[redacted]').slice(0, 160) : (rejected ? 'rejected by gate' : 'empty reply'), beat: beat.kind });
       const parts = new SentenceSplitter(beat.lang, { englishAddress: beat.lang === 'en' });
       const sentences = [...parts.push(`${sanitizeForSpeech(scriptedLine(beat), beat.lang)} `), ...parts.flush()];
       for (const s of sentences) offer(s);
@@ -255,7 +272,7 @@ export class CallSession {
     this.recorded = true;
     const result = this.game.result();
     this.memory.recordCall(this.from, result);
-    this.log('call_end', { ...result, llm: this.llm.name, llmFallbacks: this.stats.llmFallbacks });
+    this.log('call_end', { ...result, llm: this.llm.name, llmFallbacks: this.stats.llmFallbacks, gateDrops: this.stats.gateDrops });
   }
 
   /** Call when the WebSocket closes (caller hung up, or the story ended). */

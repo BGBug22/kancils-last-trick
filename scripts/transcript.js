@@ -29,5 +29,5 @@ console.log('\n# per reply (server side)');
 for (const l of logs.filter((x) => x.event === 'kancil')) {
   console.log(JSON.stringify({ beat: l.beat, trick: l.trick, mood: l.mood, lang: l.lang, source: l.source, firstTokenMs: l.firstTokenMs, totalMs: l.totalMs }));
 }
-for (const l of logs.filter((x) => ['llm_fallback', 'interrupt', 'lang_switch', 'turn_error', 'call_end'].includes(x.event))) console.log(JSON.stringify(l));
+for (const l of logs.filter((x) => ['llm_gate', 'llm_fallback', 'interrupt', 'lang_switch', 'turn_error', 'call_end'].includes(x.event))) console.log(JSON.stringify(l));
 console.log(`# ended=${r.ended} protocolErrors=${JSON.stringify(r.protocolErrors)}`);
