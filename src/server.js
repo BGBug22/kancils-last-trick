@@ -1,19 +1,24 @@
 // HTTP + WebSocket server for "Kancil's Last Trick".
-// - WS /ws/<WS_TOKEN>          Conversation Relay socket (secret path token)
+// - WS /ws/<WS_TOKEN>          Conversation Relay socket (Twilio only)
 // - POST /twiml                 TwiML webhook, X-Twilio-Signature validated;
 //                               browser calls (lang param) go straight to the
 //                               relay, PSTN calls get a DTMF language menu
 // - POST /twiml/lang            menu choice (Digits) -> relay in that language
-// - GET /uji/<WS_TOKEN>         browser test-call page (Voice SDK)
-// - GET /uji/<WS_TOKEN>/voice-token  short-lived Voice SDK access token
+// - GET /uji/<PAGE_TOKEN>       judge/browser call page (Voice SDK)
+// - GET /uji/<PAGE_TOKEN>/voice-token  short-lived Voice SDK access token
+// - GET /uji/<DEBUG_TOKEN>/transkrip   owner-only debug transcript (404 if unset)
 // - GET /health
 //
 // Guards (Stage 2 step A): signature validation, secret path token, at most
 // 3 concurrent calls (MAX_CONCURRENT_CALLS), 5-minute hard cap per call,
 // per-caller + global hourly and global daily (MAX_CALLS_PER_DAY) limits,
-// kill switch. With REQUIRE_GUARDS=1 the server refuses to start unless
-// WS_TOKEN and TWILIO_AUTH_TOKEN are set, so a public deploy cannot
-// accidentally run unguarded. Local dev without tokens keeps plain /ws.
+// kill switch. Three separate keys (audit #5): PAGE_TOKEN is the judge
+// link, WS_TOKEN is only ever handed to Twilio in TwiML, DEBUG_TOKEN only
+// opens the transcript. With REQUIRE_GUARDS=1 the server refuses to start
+// unless PAGE_TOKEN, WS_TOKEN and TWILIO_AUTH_TOKEN are set and no two of
+// PAGE/WS/DEBUG share a value, so a public deploy cannot accidentally run
+// unguarded or with one key doing every job. Caller speech stays out of
+// the server log unless LOG_TRANSCRIPTS=1. Local dev keeps plain /ws.
 
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -62,7 +67,10 @@ export function envLimit(env, name, fallback, onWarn = (m) => console.warn(m)) {
 /** Guard + Twilio configuration from the environment. Secrets stay in env only. */
 export function configFromEnv(env = process.env, onWarn) {
   return {
+    pageToken: env.PAGE_TOKEN ?? '',
     wsToken: env.WS_TOKEN ?? '',
+    debugToken: env.DEBUG_TOKEN ?? '',
+    logTranscripts: env.LOG_TRANSCRIPTS === '1',
     authToken: env.TWILIO_AUTH_TOKEN ?? '',
     accountSid: env.TWILIO_ACCOUNT_SID ?? '',
     apiKeySid: env.TWILIO_API_KEY_SID ?? '',
@@ -97,20 +105,31 @@ const readBody = (req) => new Promise((resolve, reject) => {
  * @returns {Promise<{port:number, close:()=>Promise<void>, sessions:Set<CallSession>, limiter:CallLimiter}>}
  */
 export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), dataDir = join(ROOT, 'data'), config = {}, guards = {}, log } = {}) {
-  const g = { wsToken: '', authToken: '', publicBaseUrl: '', lang: 'id-ID', maxCallMs: MAX_CALL_MS, ...guards };
-  if (g.requireGuards && (!g.wsToken || !g.authToken)) {
-    return Promise.reject(new Error('REQUIRE_GUARDS=1 but WS_TOKEN / TWILIO_AUTH_TOKEN missing: refusing to start unguarded'));
+  const g = { pageToken: '', wsToken: '', debugToken: '', logTranscripts: false, authToken: '', publicBaseUrl: '', lang: 'id-ID', maxCallMs: MAX_CALL_MS, ...guards };
+  if (g.requireGuards) {
+    const keys = [['PAGE_TOKEN', g.pageToken], ['WS_TOKEN', g.wsToken], ['DEBUG_TOKEN', g.debugToken]]
+      .filter(([, v]) => v);
+    const dup = keys.find(([n, v], i) => keys.some(([n2, v2], j) => j > i && v === v2 && n !== n2));
+    if (!g.pageToken || !g.wsToken || !g.authToken || dup) {
+      return Promise.reject(new Error('REQUIRE_GUARDS=1 but PAGE_TOKEN / WS_TOKEN / TWILIO_AUTH_TOKEN missing or two access keys share a value: refusing to start unguarded'));
+    }
   }
   const memory = new CallerMemory({ dir: dataDir });
   const baseLogger = log ?? ((event, data = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), event, ...data })));
-  // In-memory ring of recent call events, readable behind the uji token so a
-  // test call can be debugged (what STT heard vs what Kancil answered)
-  // without the caller having to transcribe it. Never persisted.
+  // In-memory ring of recent call events, readable only behind DEBUG_TOKEN
+  // so a test call can be debugged (what STT heard vs what Kancil answered)
+  // without the caller having to transcribe it. Never persisted. The server
+  // log itself carries no caller/Kancil speech unless LOG_TRANSCRIPTS=1.
   const debugLog = [];
   const logger = (event, data = {}) => {
     if (['call_start', 'caller', 'kancil', 'interrupt', 'llm_fallback', 'call_end', 'twilio_error'].includes(event)) {
       debugLog.push({ t: new Date().toISOString(), event, ...data });
       if (debugLog.length > 200) debugLog.splice(0, debugLog.length - 200);
+    }
+    if (!g.logTranscripts && (event === 'caller' || event === 'kancil') && 'text' in data) {
+      const { text, ...rest } = data;
+      baseLogger(event, { ...rest, chars: String(text ?? '').length });
+      return;
     }
     baseLogger(event, data);
   };
@@ -200,7 +219,11 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
 
       const uji = path.match(/^\/uji\/([^/]+)(\/voice-token|\/twilio\.min\.js|\/transkrip)?$/);
       if (uji && req.method === 'GET') {
-        if (!tokenMatches(g.wsToken, decodeURIComponent(uji[1]))) {
+        // Transcript is DEBUG_TOKEN-only and dead (404) when it is unset;
+        // page, voice-token and the SDK script are PAGE_TOKEN-only. Neither
+        // accepts WS_TOKEN, and PAGE_TOKEN opens neither socket nor transcript.
+        const expected = uji[2] === '/transkrip' ? g.debugToken : g.pageToken;
+        if (!tokenMatches(expected, decodeURIComponent(uji[1]))) {
           logger('uji_rejected', { reason: 'bad_token' });
           res.writeHead(404, { 'Content-Type': 'text/plain' });
           res.end('not found');
@@ -317,7 +340,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
     server.once('error', reject);
     server.listen(port, host, () => {
       const actual = server.address().port;
-      logger('listening', { url: `ws://${host}:${actual}/ws${g.wsToken ? '/<token>' : ''}`, llm: llm.name, guards: Boolean(g.wsToken && g.authToken) });
+      logger('listening', { url: `ws://${host}:${actual}/ws${g.wsToken ? '/<token>' : ''}`, llm: llm.name, guards: Boolean(g.pageToken && g.wsToken && g.authToken) });
       resolve({
         port: actual,
         sessions,

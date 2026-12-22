@@ -64,14 +64,14 @@ test('identity: server endpoint honours valid id, replaces invalid/long without 
     port: 0, host: '127.0.0.1', llm: new MockLLM(),
     dataDir: mkdtempSync(join(tmpdir(), 'kancil-id-')),
     guards: {
-      wsToken: 'test-ws-token', authToken: 'test-auth', publicBaseUrl: 'https://example.com',
+      pageToken: 'test-page-token', wsToken: 'test-ws-token', authToken: 'test-auth', publicBaseUrl: 'https://example.com',
       accountSid: 'ACtest', apiKeySid: 'SKtest', apiKeySecret: 'secret-not-real', twimlAppSid: 'APtest',
     },
     log: () => {},
   });
   try {
     const get = async (q) => {
-      const r = await fetch(`http://127.0.0.1:${srv.port}/uji/test-ws-token/voice-token${q}`);
+      const r = await fetch(`http://127.0.0.1:${srv.port}/uji/test-page-token/voice-token${q}`);
       assert.equal(r.status, 200);
       return r.json();
     };

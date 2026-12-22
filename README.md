@@ -123,7 +123,9 @@ node scripts/measure-groq.js openai/gpt-oss-20b 5 '{"reasoning_effort":"low","ma
 
 Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_LANG` (`en`),
 `LLM_MODE=mock`, `GROQ_MODEL`, `GROQ_API_KEY`. The guarded live deployment additionally uses
-`REQUIRE_GUARDS`, `WS_TOKEN`, `PUBLIC_BASE_URL`, `TWILIO_AUTH_TOKEN`, `TWILIO_ACCOUNT_SID`,
+`REQUIRE_GUARDS`, `PAGE_TOKEN` (judge page link), `WS_TOKEN` (Twilio relay socket only),
+`DEBUG_TOKEN` (owner-only transcript; unset = transcript address answers 404),
+`LOG_TRANSCRIPTS` (`1` = caller speech in the server log; off by default), `PUBLIC_BASE_URL`, `TWILIO_AUTH_TOKEN`, `TWILIO_ACCOUNT_SID`,
 `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID`, and optionally
 `TWILIO_VOICE_ID`, `CALL_LANG`, `MAX_CALL_MS`, `MAX_CALLS_PER_HOUR` (per caller, default 6),
 `MAX_GLOBAL_CALLS_PER_HOUR` (all callers together, default 20),
@@ -131,7 +133,9 @@ Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_
 default 25), `KILL_SWITCH`. An empty, non-numeric or negative limit value falls
 back to its default with a logged warning (an explicit `0` stays 0). The 24h
 call-start history is kept as timestamps only in `DATA_DIR/daily-starts.json`,
-so restarting the server does not reset the daily cap.
+so restarting the server does not reset the daily cap. With `REQUIRE_GUARDS=1` the
+server refuses to start if `PAGE_TOKEN` is empty or any two of
+`PAGE_TOKEN`/`WS_TOKEN`/`DEBUG_TOKEN` share a value.
 See `.env.example` for names only; never commit real values. The mock and simulator path above
 needs no Twilio or Groq account.
 

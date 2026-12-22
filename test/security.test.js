@@ -12,6 +12,7 @@ import { MockLLM } from '../src/llm/mock.js';
 
 const AUTH = 'test-auth-token-not-real';
 const WS_TOKEN = 'test-ws-token-not-real';
+const PAGE_TOKEN = 'test-page-token-not-real';
 
 test('signature: matches Twilio algorithm (HMAC-SHA1, url + sorted params, base64)', () => {
   const url = 'https://example.com/twiml';
@@ -99,7 +100,7 @@ async function guardedServer(extraGuards = {}) {
   const srv = await startServer({
     port: 0, host: '127.0.0.1', llm: new MockLLM(), dataDir: '/tmp/kancil-test-data',
     guards: {
-      wsToken: WS_TOKEN, authToken: AUTH, publicBaseUrl: 'https://example.com',
+      pageToken: PAGE_TOKEN, wsToken: WS_TOKEN, authToken: AUTH, publicBaseUrl: 'https://example.com',
       accountSid: 'ACtest', apiKeySid: 'SKtest', apiKeySecret: 'secret-not-real',
       twimlAppSid: 'APtest', ...extraGuards,
     },
@@ -133,10 +134,10 @@ test('server: test page and voice token sit behind the secret path', async () =>
   const srv = await guardedServer();
   try {
     assert.equal((await fetch(`${srv.base}/uji/wrong`)).status, 404);
-    const page = await fetch(`${srv.base}/uji/${WS_TOKEN}`);
+    const page = await fetch(`${srv.base}/uji/${PAGE_TOKEN}`);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /Panggil Kancil/);
-    const tok = await fetch(`${srv.base}/uji/${WS_TOKEN}/voice-token`);
+    const tok = await fetch(`${srv.base}/uji/${PAGE_TOKEN}/voice-token`);
     assert.equal(tok.status, 200);
     const { token } = await tok.json();
     assert.equal(token.split('.').length, 3);
