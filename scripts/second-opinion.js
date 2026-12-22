@@ -19,6 +19,7 @@ const llm = makeLLM();
 console.log(`# llm=${llm.name} date=${new Date().toISOString()} answers=${rows.length}`);
 const n = { jokes: 0, jokesLostBefore: 0, jokesLostAfter: 0, real: 0, realKeptBefore: 0, realKeptAfter: 0, asked: 0, noAnswer: 0 };
 const ms = [];
+const info = {};
 for (const r of rows) {
   const trick = byId[r.trick];
   const before = classifyIntent(r.text, trick, lang) === 'fall';
@@ -28,7 +29,7 @@ for (const r of rows) {
     if (n.asked) await new Promise((d) => setTimeout(d, pauseMs));
     n.asked += 1;
     const t0 = performance.now();
-    const v = await secondOpinion({ llm, trick, text: r.text, lastLine: trick.pitch, budgetMs: 8000 });
+    const v = await secondOpinion({ llm, trick, text: r.text, lastLine: trick.pitch, budgetMs: 8000, info });
     ms.push(Math.round(performance.now() - t0));
     if (v.meant === null) n.noAnswer += 1;
     after = v.meant !== false;
@@ -41,4 +42,6 @@ ms.sort((a, b) => a - b);
 console.log(`\n# jokes that end the game: rules alone ${n.jokesLostBefore}/${n.jokes}, with the referee ${n.jokesLostAfter}/${n.jokes}`);
 console.log(`# giving in that counts:   rules alone ${n.realKeptBefore}/${n.real}, with the referee ${n.realKeptAfter}/${n.real}`);
 console.log(`# asked ${n.asked}, no usable answer ${n.noAnswer}, median ${ms[Math.floor(ms.length / 2)] ?? '-'} ms, slowest ${ms.at(-1) ?? '-'} ms`);
+const q = info.limits;
+if (q) console.log(`# Groq account, ${q.model}: ${q.requestsPerDay ?? '?'} requests a day, ${q.requestsLeft ?? '?'} left; ${q.tokensPerMinute ?? '?'} tokens a minute`);
 process.exit(0);

@@ -41,7 +41,9 @@ const CASES = [
   { calls: 6, say: "What's the capital of France?" },
 ];
 
-const llm = makeLLM();
+const real = makeLLM();
+const info = {};
+const llm = { name: real.name, async *stream(o) { o.info ??= {}; try { yield* real.stream(o); } finally { info.limits = o.info.limits ?? info.limits; } } };
 console.log(`# llm=${llm.name} date=${new Date().toISOString()} cases=${Math.min(only, CASES.length)}`);
 const tally = { model: 0, authored: 0 };
 const ms = [];
@@ -74,4 +76,6 @@ for (const [i, c] of CASES.slice(0, only).entries()) {
 }
 ms.sort((a, b) => a - b);
 console.log(`\n# answers by the model: ${tally.model}, authored instead: ${tally.authored}, median ${ms[Math.floor(ms.length / 2)] ?? '-'} ms, slowest ${ms.at(-1) ?? '-'} ms`);
+const q = info.limits;
+if (q) console.log(`# Groq account, ${q.model}: ${q.requestsPerDay ?? '?'} requests a day, ${q.requestsLeft ?? '?'} left; ${q.tokensPerMinute ?? '?'} tokens a minute`);
 process.exit(0);

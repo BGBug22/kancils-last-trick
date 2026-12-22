@@ -350,7 +350,7 @@ export class CallSession {
       if (ctl.signal.aborted) return; // barge-in or a newer turn: nothing was sent yet, so nothing was said
       const spoken = got
         .map((s) => dropRepeatedAddress(s.replace(/^(?:Sang )?Kancil(?: says)?[,:]\s+/i, ''), { seen: true, lang: 'en' }));
-      const verdict = gateReaction(spoken, { callerText, next, said: this.saidLeads });
+      const verdict = gateReaction(spoken, { callerText, next, said: this.saidLeads, beat });
       if (verdict.dropped.length) {
         this.stats.gateDrops += verdict.dropped.length;
         this.log('llm_gate', { beat: beat.kind, trick: beat.trick?.id, action: verdict.ok ? 'dropped' : 'scripted', reasons: verdict.dropped.map((d) => d.reason), text: verdict.dropped.map((d) => d.text).join(' | ') });

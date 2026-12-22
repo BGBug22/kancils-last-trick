@@ -1,6 +1,7 @@
 // Kancil's repertoire, in English ("en") and Indonesian ("id").
-// Each trick has a premise for the LLM plus fully scripted lines used by the
-// mock LLM and as a fallback when the real LLM is slow or down.
+// Each trick has a premise for the LLM plus fully scripted lines. In English the scripted lines are the story
+// itself (reaction.js); in Indonesian they are the fallback when the real LLM is slow or down.
+// `because` answers any question about the story when the model has no usable answer.
 
 export const LANGS = ['en', 'id'];
 
@@ -13,6 +14,7 @@ const RAW = [
       ask: 'He lets go of your leg, calls his friends, and they line up across the river to be counted.',
       fallPhrases: ['line up', 'lining up', 'call them', 'call my friends', 'call the others', 'call everyone', 'count us', 'count them', 'start counting', 'i will call', 'get the others'],
       pitch: 'The King sent me, Mister Crocodile. He is feeding every crocodile here. Line up with your friends, and I will count you!',
+      because: 'The King counts everything, even his own toes.',
       press: 'No count, no feast, Mister Crocodile. Line them up. I will be quick.',
       press2: 'Think of the meat, Mister Crocodile. Shall I start with you?',
       escape: 'One, two, three, hop, hop, hop, and thank you for the bridge! Tell the King that Kancil says hello!',
@@ -36,6 +38,7 @@ const RAW = [
       ask: 'He lets go of the "root" so he can bite the "real" leg.',
       fallPhrases: ['let go of the root', 'bite the other', 'which leg', 'show me your leg', 'other leg', 'the other one', 'real leg', 'real one', 'spit it out', 'drop the root', 'drop the stick'],
       pitch: 'Ha! That is a tree root, Mister Crocodile. My leg is over here, see? Let go and bite the real one.',
+      because: 'Every root in this river looks just like a leg.',
       press: 'Does a leg taste like wood, Mister Crocodile? The real one is right here.',
       press2: 'Wood is for beavers, Mister Crocodile. Spit it out and bite properly.',
       escape: 'Fooled you! That was my leg all along. Enjoy your stick, Mister Crocodile!',
@@ -59,6 +62,7 @@ const RAW = [
       ask: 'He lets you go and fetches ginger and salt from the village while you "wait".',
       fallPhrases: ['fetch', 'get the ginger', 'get ginger', 'get the salt', 'get some', 'go to the village', 'wait here', 'stay here', 'stay put', 'be right back', 'i will be back', 'do not move', 'i will get', 'i will go'],
       pitch: 'Eat me raw, Mister Crocodile? So bitter! Fetch some ginger and salt from the village. I will wait right here, I promise.',
+      because: 'My whole family is bitter, ask any tiger.',
       press: 'I am only thinking of your belly, Mister Crocodile. A little ginger, a little salt?',
       press2: 'One quick trip, Mister Crocodile. I will sit here and hum.',
       escape: 'Take your time shopping, Mister Crocodile! I will be waiting on the other side of the forest!',
@@ -82,6 +86,7 @@ const RAW = [
       ask: 'He turns around to look at the gong, so his bite lets go.',
       fallPhrases: ['turn around', 'turning around', 'turn my head', 'look behind', 'looking behind', 'where is it', 'where is the gong', 'strike it', 'hit the gong', 'hit it', 'ring it', 'let me see', 'let me look', 'i will look', 'my wish', 'i wish for'],
       pitch: "Ssst, Mister Crocodile. The King's golden gong is right behind you. One strike, one wish. Turn around and look.",
+      because: 'The King hid it here, where nobody looks.',
       press: 'It is shining, Mister Crocodile. You could wish for ten mouse-deer. Just turn your head.',
       press2: 'One wish, Mister Crocodile. One look behind you. What can it hurt?',
       escape: 'That gong is a wasp nest, Mister Crocodile! Do not strike it! Too late, I am gone!',
@@ -105,6 +110,7 @@ const RAW = [
       ask: 'He lets you go so you can find the antidote leaf.',
       fallPhrases: ['antidote', 'find the leaf', 'get the leaf', 'go find', 'go get', 'come back after', 'come back when', 'cure', 'hurry back', 'be quick'],
       pitch: 'I must be honest, Mister Crocodile. I ate poison berries this morning. Let me fetch the antidote leaf, then come back tasty.',
+      because: 'They were small and red, and I was so hungry.',
       press: 'My tongue is going numb, Mister Crocodile. Do you want that in your belly?',
       press2: 'Look at my watery eyes, Mister Crocodile. One leaf, and I am safe to eat.',
       escape: 'The antidote for foolishness has not been found yet, Mister Crocodile! Goodbye!',
@@ -128,6 +134,7 @@ const RAW = [
       ask: 'He holds the rock with his jaws, which means letting go of your leg.',
       fallPhrases: ['hold the rock', 'hold it', 'holding it', 'holding the rock', 'i will hold', "i'll hold", 'i have got it', 'i got it', 'get help', 'run for help', 'go get help', 'hurry'],
       pitch: 'Mister Crocodile, look! That rock is holding up the sky, and it is slipping. Hold it with your jaws, quick!',
+      because: 'That rock is older than my grandmother, and very tired.',
       press: 'Did you feel that? The sky moved! Hold the rock, Mister Crocodile!',
       press2: 'Hear that creak, Mister Crocodile? Your jaws, quick, before it falls!',
       escape: 'Hold it tight, Mister Crocodile! The sky is counting on you! I may be a while!',
@@ -151,6 +158,7 @@ const RAW = [
       ask: 'He lets you go now and waits until next month.',
       fallPhrases: ['next month', 'come back fatter', 'come back', 'fatten', 'fatter', 'after durian', 'i will wait', 'i can wait', 'see you then'],
       pitch: 'Look at me, Mister Crocodile. Skin and bones. Durian season is next month. Let me go, and I come back twice as fat.',
+      because: 'I always come home for durian, ask anyone.',
       press: 'One bite today, or a full belly next month, Mister Crocodile?',
       press2: 'A thin snack now, or a feast next month? Even the King would wait.',
       escape: 'See you next month, Mister Crocodile! Or the month after. Or never!',
@@ -172,8 +180,9 @@ const RAW = [
       name: 'The bigger crocodile',
       premise: 'You say another crocodile, much bigger, is in the water right now. That crocodile claims this river is his, and you are his dinner. He can see the big crocodile if he looks down into the water. In truth it is only his own reflection, but that must never be said aloud.',
       ask: 'He lets go to look into the water and fight the "bigger crocodile".',
-      fallPhrases: ['where is he', 'look in the water', 'look at the water', 'look down', 'i will fight', "i'll fight", 'fight him', 'show me', 'show him', 'who is he', 'chase him', 'teach him', 'deal with him', 'my river'],
+      fallPhrases: ['where is he', 'look in the water', 'look at the water', 'look down', 'i will fight', "i'll fight", 'fight him', 'show me', 'show him', 'who is he', 'chase him', 'teach him', 'deal with him', 'let me at him', 'my river'],
       pitch: 'Do not look now, Mister Crocodile. A bigger crocodile is in the water, and he says I am his. Look down!',
+      because: 'He is as long as two canoes, and very rude.',
       press: 'He is laughing at you, Mister Crocodile. Go on, show him who is boss.',
       press2: 'He is coming closer, Mister Crocodile. Will you let him take your dinner?',
       escape: 'That was your own reflection, Mister Crocodile! Fight him well!',
@@ -202,6 +211,7 @@ const RAW_LAST = [
       ask: 'He grants your last wish and opens his jaws so you can sing.',
       fallPhrases: ['sing', 'last wish', 'one song', 'farewell song', 'open my jaws', 'open my mouth', 'make it quick', 'make it short'],
       pitch: 'You win, Mister Crocodile. One last wish. Let me sing my farewell song. Just open your jaws for one breath, please?',
+      because: 'My grandmother taught it to me, note by note.',
       press: 'Even the King grants a last wish, Mister Crocodile. One small song?',
       press2: 'One short song, Mister Crocodile. Open your jaws a little, please?',
       escape: 'La la la, goodbye! That was the song, Mister Crocodile, and it was a short one!',
@@ -226,6 +236,7 @@ const RAW_LAST = [
       ask: 'He rewards your honesty by letting you go.',
       fallPhrases: ['reward', 'i respect', 'fair enough', 'you earned it', 'honesty deserves', 'for being honest'],
       pitch: 'Fine, Mister Crocodile, the truth. Every word I said was a lie. Surely an honest mouse-deer deserves a reward?',
+      because: 'My mother always said that honesty pays.',
       press: 'I have never been this honest, Mister Crocodile. It hurts. One small reward?',
       press2: 'Honesty like this is rare, Mister Crocodile. Reward it, and I will tell everyone.',
       escape: 'And that was a lie too, Mister Crocodile! Thank you for your honesty!',
@@ -250,6 +261,7 @@ const RAW_LAST = [
       ask: 'He closes his eyes and counts to ten.',
       fallPhrases: ['close my eyes', 'closing my eyes', 'eyes closed', 'eyes shut', 'count to ten', 'one two', 'i will count', "i'll count", 'you are on', 'i accept', 'bet is on'],
       pitch: 'A bet, Mister Crocodile. Close your eyes and count to ten. If I am still here, eat me.',
+      because: 'A bet is a bet, even in the forest.',
       press: 'Only ten, Mister Crocodile. Or can you not count that far?',
       press2: 'Ten little numbers, Mister Crocodile. One, two, shall we?',
       escape: 'Eight, nine, ten, and I am on the other side! You count beautifully, Mister Crocodile!',

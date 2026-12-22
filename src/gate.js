@@ -119,7 +119,19 @@ function tellsNextLine(sentence, next) {
   return shared >= 2 && shared / mine.length >= 0.5;
 }
 
-export const REACTION_MAX_WORDS = 14;
+/** A mouse-deer from a folktale does not know these. If the caller said the word first, he may wonder about it. */
+const MODERN = /\b(?:rubber|plastic|neon|eiffel|paris|london|rome|america|europe|television|tv|phones?|telephones?|internet|websites?|google|computers?|robots?|machines?|cars?|trucks?|trains?|bus(?:es)?|planes?|airplanes?|rockets?|pizzas?|burgers?|coffee|hollywood|movies?|netflix|batter(?:y|ies)|electric\w*|lasers?|disco|football)\b/gi;
+const tooModern = (text, callerText) => {
+  const his = ` ${plain(callerText)} `;
+  return (text.match(MODERN) ?? []).some((w) => !his.includes(` ${w.toLowerCase()} `));
+};
+const NAMES_A_TRICK = /\btrick(?:s|ed|ing|ster)?\b/i;
+const DENIES_IT = /\b(?:no|not|never|without)\b[^.!?]*\btrick/i;
+const ONLY_A_CRY = /^(?:(?:ha|ah|oh|eh|hey|hmm|wah|aduh|ampun|ouch|ow)\W*)+$/i;
+
+const REPLY_WORDS = 34;
+/** The shorter the story line, the longer the answer may be: the whole reply stays short enough to interrupt. */
+export const reactionWords = (next) => Math.min(18, Math.max(10, REPLY_WORDS - count(next)));
 
 /**
  * @param {string[]} sentences what the model wrote, one spoken sentence per item
@@ -127,9 +139,12 @@ export const REACTION_MAX_WORDS = 14;
  * @param {string} o.callerText
  * @param {string} o.next authored story line that follows
  * @param {Set<string>} [o.said] plain texts of the reactions already spoken in this call
+ * @param {object} [o.beat] with it, an answer may not touch the subject of a story that only starts in `next`
  * @returns {{ok:boolean, sentences:string[], dropped:{reason:string, text:string}[]}} ok=false: use an authored reaction
  */
-export function gateReaction(sentences, { callerText = '', next = '', said = new Set() } = {}) {
+export function gateReaction(sentences, { callerText = '', next = '', said = new Set(), beat = null } = {}) {
+  const newSubject = beat && TELLS_A_TRICK.has(beat.kind) ? TOPIC.en[beat.trick?.id] : null;
+  const max = reactionWords(next);
   const dropped = [];
   const kept = [];
   let total = 0;
@@ -139,18 +154,20 @@ export function gateReaction(sentences, { callerText = '', next = '', said = new
     if (n === 0) continue;
     if (!/[.!?]["')]*$/.test(text.trim())) reason = 'cut_off';
     else if (GIVES_AWAY.en.test(text) && !ABOUT_LAST_TIME.en.test(text)) reason = 'gives_away';
+    else if (NAMES_A_TRICK.test(text) && !DENIES_IT.test(text)) reason = 'gives_away';
     else if (KANCIL_WINS.en.test(text) || CROC_WINS.en.test(text)) reason = 'wrong_winner';
     else if (NOT_FOR_CHILDREN.test(text)) reason = 'not_for_children';
-    else if (OUT_OF_CHARACTER.test(text)) reason = 'out_of_character';
+    else if (OUT_OF_CHARACTER.test(text) || tooModern(text, callerText)) reason = 'out_of_character';
     else if (plain(text) === plain(callerText) || onlyEchoes(text, callerText)) reason = 'echo';
     else if (said.has(plain(text))) reason = 'said_before';
-    else if (tellsNextLine(text, next)) reason = 'tells_next_line';
-    else if (kept.length >= 2 || total + n > REACTION_MAX_WORDS) reason = 'too_long';
+    else if (tellsNextLine(text, next) || newSubject?.test(text)) reason = 'tells_next_line';
+    else if (kept.length >= 2 || total + n > max) reason = 'too_long';
     if (reason) { dropped.push({ reason, text }); if (kept.length) break; continue; }
     kept.push(text);
     total += n;
   }
   // The pieces are checked one by one above; together they must not retell the next line either.
   if (kept.length > 1 && tellsNextLine(kept.join(' '), next)) dropped.push({ reason: 'tells_next_line', text: kept.pop() });
+  if (kept.length && ONLY_A_CRY.test(kept.join(' '))) dropped.push({ reason: 'says_nothing', text: kept.splice(0).join(' ') });
   return { ok: kept.length > 0, sentences: kept, dropped };
 }

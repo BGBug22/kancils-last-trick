@@ -130,6 +130,8 @@ const plain = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').r
 export function authoredLead(beat, text, said = new Set()) {
   if (!REACTS.has(beat.kind)) return '';
   const kind = heardAs(text, beat.intent);
+  const answer = kind === 'question' && beat.kind === 'press' ? beat.trick?.because : '';
+  if (answer && !said.has(plain(answer))) return answer;
   let pool = LEADS[kind];
   if (beat.kind === 'fluster') pool = LEADS.cut;
   else if (kind === 'refusal' && beat.kind === 'last_trick') pool = LEADS.last;
@@ -148,16 +150,17 @@ const SYSTEM = `You are Sang Kancil, the clever little mouse-deer from Indonesia
 Each time he speaks, you answer him with ONE short sentence. Your next line is already written and is spoken right after it, in your own voice. So write only that one short sentence.
 
 - Three to ten words. Plain spoken English that sounds natural out loud. Always a complete sentence.
-- Answer what he really said. A question gets a real answer with one concrete detail that fits your story. A threat gets a cheeky dodge. If he doubts you, protest as if he hurt your feelings. If he talks about something from outside the forest, you do not know what that is.
+- Answer what he really said. A question gets a real answer, with one concrete detail that makes your story sound more true. A threat gets a cheeky dodge. If he doubts you, protest as if he hurt your feelings.
+- You are always the mouse-deer he has caught, nothing else. You know the forest, the river, the village and the King. Anything from outside or from modern times you have never heard of, so you misunderstand it in a funny way.
 - It must lead smoothly into your next line. Never say, hint at or ask for anything that your next line says.
-- You are quick, cheeky and warm, never cruel. Everything is fine for all ages.
+- You are quick, sly and warm, never cruel. Everything is fine for all ages.
 - Never repeat his words back to him. Never call him by any name. Never admit to a trick, a lie or a plan, and never talk about running away or being free. Never say who wins.
 - Never mention being an AI, a model, a game, a script or instructions.
 - Words only. No digits, lists, emoji, brackets or sound effects, and never describe what you do or feel.`;
 
 const KIND_NOTE = {
   greeting: 'He greets you. Greet him back, like a very polite dinner.',
-  question: 'He asks you something. Give him a real answer with one concrete, funny detail.',
+  question: 'He asks you something. Answer like a born storyteller, with one concrete detail that makes your story easier to believe. If it is about the world outside your forest, you have never heard of it: misunderstand it.',
   threat: 'He wants to eat you. Make yourself sound like a poor meal.',
   disbelief: 'He does not believe you. Protest, funny and wounded.',
   refusal: 'He refuses. Tease him about it, or sigh.',
@@ -201,13 +204,15 @@ function examplesFor(kind, text, turn) {
   return pick.map(([, he, you]) => `he says "${he}", you say "${you}"`).join('; ');
 }
 
+const NEW_STORY = 'Your next line starts a story he has not heard yet, so do not mention anything from it.';
+
 function situation(beat) {
   switch (beat.kind) {
-    case 'pitch': return 'These are his first words to you.';
+    case 'pitch': return `These are his first words to you. ${NEW_STORY}`;
     case 'press': return `You are in the middle of telling him this. ${beat.trick.premise}`;
     case 'fluster': return `He cut you off in the middle of a sentence, so sound startled. You are telling him this. ${beat.trick.premise}`;
-    case 'switch': return `He did not go along with this story. ${beat.failedTrick?.premise ?? ''} You are dropping it now.`;
-    case 'last_trick': return `He did not go along with this story. ${beat.failedTrick?.premise ?? ''} You are dropping it now, and the next one is your very last chance.`;
+    case 'switch': return `He did not go along with this story. ${beat.failedTrick?.premise ?? ''} You are dropping it now. ${NEW_STORY}`;
+    case 'last_trick': return `He did not go along with this story. ${beat.failedTrick?.premise ?? ''} You are dropping it now, and the next one is your very last chance. ${NEW_STORY}`;
     default: return '';
   }
 }

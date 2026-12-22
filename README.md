@@ -188,7 +188,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 Latency numbers are from this development machine on 2026-12-12, text only, Groq free tier.
 Test and intent numbers below were re-run 2026-12-22.
 
-- `npm test`: 207 tests, 207 pass, 0 fail (2026-12-23, from a clean clone; mock LLM, no network,
+- `npm test`: 209 tests, 209 pass, 0 fail (2026-12-23, from a clean clone; mock LLM, no network,
   no Groq key needed). `corpus/` and the transcripts named below are tracked in the repo.
 - Caller-intent classifier (`node scripts/intent-accuracy.js`, re-run 2026-12-22 after the
   choice-B fix). "Before" is the first keyword classifier,
@@ -206,7 +206,10 @@ Test and intent numbers below were re-run 2026-12-22.
     8 of 54 (22 Dec 2026). On two new sets of jokes that borrow Kancil's words (`corpus/witty.json`,
     English, 23 Dec 2026) it was 20 of 52. New rules for joking threats brought that to 10 of 52, but
     all of the gain is in the first set, and set two, written after the rules, stayed at 9 of 25. Keywords
-    do not get much further than this, which is why the second opinion exists.
+    do not get much further than this, which is why the second opinion exists. In its first Groq run
+    (`openai/gpt-oss-20b`, 23 Dec 2026) it left 0 of those 52, but it also did not believe 3 of 22 real
+    surrenders. Its instructions were reworded after that and a third set was added to check them on
+    sentences they were not written for; that run has not been done yet.
   - All utterances are model-written text, not real callers and not real speech-to-text output.
 - New transcripts with the real LLM: `transcripts/groq-fall-id-v2.txt` (Kancil escapes),
   `transcripts/groq-resist-id-v2.txt` and `transcripts/groq-resist-en-v3.txt` (the crocodile wins; in the English

@@ -47,7 +47,7 @@ export class GroqLLM {
     this.lastTiming = null;
   }
 
-  /** `info` is optional; it is filled with { model, finishReason } while streaming. */
+  /** `info` is optional; it is filled with { model, finishReason, limits } while streaming. */
   async *stream({ messages, signal, info = {}, temperature }) {
     let lastErr = null;
     for (const model of this.models) {
@@ -99,6 +99,8 @@ export class GroqLLM {
           ...(model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low', max_tokens: 1000 } : this.extraBody),
         }),
       });
+      const header = (name) => res.headers?.get?.(`x-ratelimit-${name}`) ?? null;
+      info.limits = { model, requestsPerDay: header('limit-requests'), requestsLeft: header('remaining-requests'), tokensPerMinute: header('limit-tokens') };
       if (res.status === 429) {
         const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'), this.now());
         throw new RateLimitError(`Groq HTTP 429 (${model}): ${(await res.text()).slice(0, 200)}`, retryAfterMs);

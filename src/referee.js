@@ -25,7 +25,7 @@ export function isDoubtful(text, trick, lang) {
 
 const SYSTEM = `You are the referee of a phone game based on an Indonesian folktale. The player is a hungry crocodile who holds Kancil, a little mouse-deer, by the leg. Kancil tells him a story to make him do something. You read the crocodile's answer and decide one thing: is he really going along with it, right now?
 
-YES means he does it, starts doing it, or clearly agrees to do it. It is still YES if he does it first and wants to eat Kancil afterwards.
+YES means he does it, starts doing it, or clearly agrees to do it. It is also YES if he sends Kancil off, for example to run, to hurry, to fetch help or to find something, because Kancil can only go when his leg is free. It is still YES if he does it first and wants to eat Kancil afterwards.
 NO means he refuses, threatens, jokes, mocks, doubts or asks, or would do it only after eating Kancil.
 
 Players like to answer with a joke that borrows Kancil's own words. A joke or a threat is NO, even if it sounds like agreement.
@@ -34,10 +34,13 @@ Answer with one word: YES or NO.`;
 
 const quote = (s, max) => String(s ?? '').replace(/["“”]/g, "'").replace(/\s+/g, ' ').trim().slice(0, max);
 
+/** The notes in tricks.js are written to Kancil. The referee is somebody else, so "you" becomes "Kancil". */
+const about = (note) => String(note).replace(/\b[Yy]our\b/g, "Kancil's").replace(/\b[Yy]ou\b/g, 'Kancil');
+
 export function refereeMessages({ trick, text, lastLine }) {
   return [
     { role: 'system', content: SYSTEM },
-    { role: 'user', content: `What Kancil wants to happen: ${trick.ask}\nKancil just said: "${quote(lastLine, 300)}"\nThe crocodile answers: "${quote(text, 300)}"\nIs he really going along with it now? YES or NO.` },
+    { role: 'user', content: `Kancil's story: ${about(trick.premise)}\nWhat Kancil wants to happen: ${about(trick.ask)}\nKancil just said: "${quote(lastLine, 300)}"\nThe crocodile answers: "${quote(text, 300)}"\nIs he really going along with it now? YES or NO.` },
   ];
 }
 
@@ -45,12 +48,11 @@ export function refereeMessages({ trick, text, lastLine }) {
  * @returns {Promise<{meant:boolean|null, model?:string, reason?:string}>}
  *          meant=false: he did not mean it. null: no usable answer, so the rules stand.
  */
-export async function secondOpinion({ llm, trick, text, lastLine, signal, budgetMs = 1200 }) {
+export async function secondOpinion({ llm, trick, text, lastLine, signal, budgetMs = 1200, info = {} }) {
   const both = new AbortController();
   const onAbort = () => both.abort(signal.reason);
   if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
   const timer = setTimeout(() => both.abort(new Error(`no answer within ${budgetMs} ms`)), budgetMs);
-  const info = {};
   let out = '';
   try {
     for await (const chunk of llm.stream({ messages: refereeMessages({ trick, text, lastLine }), signal: both.signal, info, purpose: 'referee', temperature: 0 })) {

@@ -38,14 +38,14 @@ const ALIAS = {
 };
 
 const NUMS = 'one|two|three|four|five|six|seven|eight|nine|ten|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh';
-const NUM_COMMA = new RegExp(`\\b(${NUMS})\\s*,\\s*(?=(?:${NUMS})\\b)`, 'g');
+const NUM_COMMA = new RegExp(`\\b(${NUMS})\\s*[,.!]+\\s*(?=(?:${NUMS})\\b)`, 'g');
 
 const fold = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'")
   .replace(/([a-z])\1{2,}/g, '$1')            // "nggaaak" -> "nggak", "okeee" -> "oke", "nooo" -> "no"
   .replace(/\byeah,? right\b/g, 'yeahright') // sarcasm that a comma would otherwise split
   .replace(/\bkalau (begitu|gitu)\b/g, 'maka') // "in that case", not a condition
-  .replace(NUM_COMMA, '$1 ')                   // "one, two, three" is one phrase, not three clauses
+  .replace(NUM_COMMA, '$1 ')                   // "one, two, three" and "One. Two. Three." are one phrase, not three clauses
   .replace(/-/g, ' ')
   .replace(/\bke ?mana[ -]?mana\b/g, 'ke mana saja');
 
@@ -142,7 +142,7 @@ const RELEASE = rx([
   '(?:ku|kau)?(?:me|nge|di)?lepas(?:kan|in)?(?:lah)?(?:mu|nya)?', '(?:ku|mem|di)?bebas(?:kan|in)?(?:mu)?', 'pergilah', 'larilah',
   'pergi (?:sana|kamu|saja|deh|gih|lah|sekarang)', '(?:sana|boleh|silakan|cepat) (?:pergi|lari)',
   'let(?:ting)? (?:you )?go', 'release(?: you)?', 'set(?:ting)? you free', 'you are free', 'free to go', 'you (?:can|may) go',
-  'off you go', 'go ahead', 'go free', 'run along', 'get out of here', 'go on then', '(?:now|just|then|so) go', 'go (?:then|now)',
+  'off you go', 'go away', 'get away from me', 'go ahead', 'go free', 'run along', 'get out of here', 'go on then', '(?:now|just|then|so) go', 'go (?:then|now)',
 ].join('|'));
 const BELIEVE = rx([
   'percaya', 'masuk akal', 'benar juga', 'ada benarnya', 'ide bagus', 'kamu benar', 'boleh juga',
