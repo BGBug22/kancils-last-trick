@@ -101,6 +101,20 @@ const readBody = (req) => new Promise((resolve, reject) => {
   req.on('error', reject);
 });
 
+/** Pathname of a request target, or null when it is not a parseable URL
+ *  (e.g. a raw "GET //"). fetch/URL clients normalise these away, but a raw
+ *  socket can send them, and an unguarded new URL() here used to kill the
+ *  whole process (audit follow-up). Callers answer 400 and close. */
+const requestPath = (req) => {
+  try { return new URL(req.url, 'http://localhost').pathname; } catch { return null; }
+};
+
+/** decodeURIComponent that returns null instead of throwing URIError on
+ *  malformed escapes such as "/ws/%" or "/uji/%". */
+const safeDecode = (text) => {
+  try { return decodeURIComponent(text); } catch { return null; }
+};
+
 /**
  * @returns {Promise<{port:number, close:()=>Promise<void>, sessions:Set<CallSession>, limiter:CallLimiter}>}
  */
@@ -114,7 +128,6 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
       return Promise.reject(new Error('REQUIRE_GUARDS=1 but PAGE_TOKEN / WS_TOKEN / TWILIO_AUTH_TOKEN missing or two access keys share a value: refusing to start unguarded'));
     }
   }
-  const memory = new CallerMemory({ dir: dataDir });
   const baseLogger = log ?? ((event, data = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), event, ...data })));
   // In-memory ring of recent call events, readable only behind DEBUG_TOKEN
   // so a test call can be debugged (what STT heard vs what Kancil answered)
@@ -133,6 +146,9 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
     }
     baseLogger(event, data);
   };
+  // Corrupt callers.json / failed memory saves warn through the log and
+  // never stop the server (see memory.js).
+  const memory = new CallerMemory({ dir: dataDir, onWarn: (message) => logger('memory_warning', { message }) });
   const sessions = new Set();
   const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 3, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6, maxGlobalPerHour: g.maxGlobalPerHour ?? 20, maxGlobalPerDay: g.maxGlobalPerDay ?? 25, dailyFile: join(dataDir, 'daily-starts.json'), onWarn: (message) => logger('call_limit_warning', { message }), ...(g.now ? { now: g.now } : {}) });
   limiter.setKillSwitch(Boolean(g.killSwitch));
@@ -144,8 +160,14 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
     : `https://${req.headers.host}${path}`;
 
   const server = http.createServer(async (req, res) => {
+    const path = requestPath(req);
+    if (path === null) {
+      logger('bad_request', { reason: 'invalid_url' });
+      res.writeHead(400, { 'Content-Type': 'text/plain', Connection: 'close' });
+      res.end('bad request');
+      return;
+    }
     const url = new URL(req.url, 'http://localhost');
-    const path = url.pathname;
     try {
       if (path === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -223,7 +245,14 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         // page, voice-token and the SDK script are PAGE_TOKEN-only. Neither
         // accepts WS_TOKEN, and PAGE_TOKEN opens neither socket nor transcript.
         const expected = uji[2] === '/transkrip' ? g.debugToken : g.pageToken;
-        if (!tokenMatches(expected, decodeURIComponent(uji[1]))) {
+        const presented = safeDecode(uji[1]);
+        if (presented === null) {
+          logger('bad_request', { reason: 'malformed_escape' });
+          res.writeHead(400, { 'Content-Type': 'text/plain', Connection: 'close' });
+          res.end('bad request');
+          return;
+        }
+        if (!tokenMatches(expected, presented)) {
           logger('uji_rejected', { reason: 'bad_token' });
           res.writeHead(404, { 'Content-Type': 'text/plain' });
           res.end('not found');
@@ -274,9 +303,16 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   server.on('upgrade', (req, socket, head) => {
-    const path = new URL(req.url, 'http://localhost').pathname;
-    const m = path.match(/^\/ws(?:\/([^/]+))?$/);
-    const tokenOk = g.wsToken ? tokenMatches(g.wsToken, m?.[1] ? decodeURIComponent(m[1]) : '') : Boolean(m);
+    const path = requestPath(req);
+    const m = path?.match(/^\/ws(?:\/([^/]+))?$/);
+    const presented = m?.[1] ? safeDecode(m[1]) : '';
+    if (path === null || presented === null) {
+      logger('bad_request', { reason: path === null ? 'invalid_url' : 'malformed_escape' });
+      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    const tokenOk = g.wsToken ? tokenMatches(g.wsToken, presented) : Boolean(m);
     if (!m || !tokenOk) {
       logger('ws_rejected', { reason: 'bad_token' });
       socket.write('HTTP/1.1 404 Not Found\r\n\r\n');

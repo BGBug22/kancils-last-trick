@@ -1,6 +1,11 @@
 // Per-caller memory. Phone numbers are never stored: the key is an HMAC-SHA256
 // of the number with a local secret salt, so the file alone cannot be reversed
 // by hashing a list of phone numbers.
+//
+// Resilience (audit follow-up): a corrupt callers.json is moved aside to a
+// backup name (never overwritten) and the server starts with empty memory; a
+// failed save (full disk, unwritable DATA_DIR) only logs a warning. Memory
+// problems must never stop the server answering or drop a call.
 
 import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, chmodSync } from 'node:fs';
@@ -16,22 +21,57 @@ const EMPTY = () => ({
 const ANON = new Set(['', 'anonymous', 'restricted', 'unknown', 'unavailable', '+266696687', '266696687']);
 
 export class CallerMemory {
-  constructor({ dir, salt } = {}) {
+  constructor({ dir, salt, onWarn = (m) => console.warn(m) } = {}) {
     if (!dir) throw new Error('CallerMemory needs a data directory');
     this.dir = dir;
-    mkdirSync(dir, { recursive: true });
+    this.onWarn = onWarn;
+    try {
+      mkdirSync(dir, { recursive: true });
+    } catch (e) {
+      this.onWarn(`caller memory directory ${dir} could not be created (${e.message}); memory is process-only until fixed`);
+    }
     this.file = join(dir, 'callers.json');
     this.salt = salt ?? this._loadSalt();
-    this.db = existsSync(this.file) ? JSON.parse(readFileSync(this.file, 'utf8')) : { version: 1, callers: {} };
+    this.db = this._load();
+  }
+
+  _load() {
+    if (!existsSync(this.file)) return { version: 1, callers: {} };
+    try {
+      const parsed = JSON.parse(readFileSync(this.file, 'utf8'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+        || !parsed.callers || typeof parsed.callers !== 'object' || Array.isArray(parsed.callers)) {
+        throw new Error('unexpected shape');
+      }
+      return parsed;
+    } catch (e) {
+      // Move the corrupt file aside untouched so it can be inspected or
+      // recovered by hand; start empty rather than refuse to start.
+      const backup = `${this.file}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(3).toString('hex')}`;
+      try {
+        renameSync(this.file, backup);
+        this.onWarn(`callers.json unreadable (${e.message}); moved to ${backup} and starting with empty caller memory`);
+      } catch (moveErr) {
+        // Could not move it: never overwrite the corrupt file either.
+        this._saveBlocked = true;
+        this.onWarn(`callers.json unreadable (${e.message}) and could not be moved aside (${moveErr.message}); starting with empty caller memory and not overwriting it`);
+      }
+      return { version: 1, callers: {} };
+    }
   }
 
   _loadSalt() {
     const f = join(this.dir, 'salt');
-    if (existsSync(f)) return readFileSync(f, 'utf8').trim();
-    const s = randomBytes(32).toString('hex');
-    writeFileSync(f, s, { mode: 0o600 });
-    try { chmodSync(f, 0o600); } catch { /* best effort */ }
-    return s;
+    try {
+      if (existsSync(f)) return readFileSync(f, 'utf8').trim();
+      const s = randomBytes(32).toString('hex');
+      writeFileSync(f, s, { mode: 0o600 });
+      try { chmodSync(f, 0o600); } catch { /* best effort */ }
+      return s;
+    } catch (e) {
+      this.onWarn(`caller memory salt could not be loaded or saved (${e.message}); using a temporary salt, memory will not match after restart`);
+      return randomBytes(32).toString('hex');
+    }
   }
 
   /** @returns {string|null} null for withheld / anonymous numbers (they get no memory). */
@@ -67,8 +107,17 @@ export class CallerMemory {
   }
 
   _save() {
-    const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.db, null, 2), { mode: 0o600 });
-    renameSync(tmp, this.file);
+    if (this._saveBlocked) {
+      this.onWarn('callers.json could not be saved (corrupt original still in place); caller memory is process-only until it is moved by hand');
+      return;
+    }
+    try {
+      const tmp = `${this.file}.tmp`;
+      writeFileSync(tmp, JSON.stringify(this.db, null, 2), { mode: 0o600 });
+      renameSync(tmp, this.file);
+    } catch (e) {
+      // Full disk / unwritable DATA_DIR: warn, keep serving, keep the call.
+      this.onWarn(`callers.json could not be saved (${e.message}); caller memory is process-only until fixed`);
+    }
   }
 }
