@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRICKS, LAST_TRICKS, localize } from '../src/tricks.js';
 import { LINES, scriptedLine, directorNote, buildMessages } from '../src/persona.js';
-import { sanitizeForSpeech } from '../src/speech.js';
+import { sanitizeForSpeech, SentenceSplitter, dropRepeatedAddress } from '../src/speech.js';
 import { classifyIntent } from '../src/intent.js';
 import { Game } from '../src/game.js';
 
@@ -44,10 +44,10 @@ test('English spoken lines: nothing a voice cannot read, short enough for one br
   }
 });
 
-test('English spoken lines: "Pak Buaya" at most once per turn, and every opening names him once', () => {
+test('English spoken lines: "Mister Crocodile" at most once per turn, and every opening names him once', () => {
   for (const [name, line] of scriptedTurns()) {
-    const n = (line.match(/Pak Buaya/g) ?? []).length;
-    assert.ok(n <= 1, `${name}: "Pak Buaya" ${n} times: ${line}`);
+    const n = (line.match(/Mister Crocodile/g) ?? []).length;
+    assert.ok(n <= 1, `${name}: "Mister Crocodile" ${n} times: ${line}`);
     if (name.startsWith('open ') || name === 'concede' || name === 'time_up') assert.equal(n, 1, `${name}: ${line}`);
   }
 });
@@ -89,7 +89,7 @@ test('what the caller would naturally answer to each English pitch is understood
 test('English prompt: one address, never reveal the trick, spoken example in the note', () => {
   const g = new Game({ lang: 'en' }); g.start(); const beat = g.onCallerTurn('hmm');
   const system = buildMessages({ beat })[0].content;
-  assert.match(system, /"Pak Buaya", at most once/);
+  assert.match(system, /"Mister Crocodile", at most once/);
   assert.match(system, /Never reveal that it is a trick/);
   assert.match(system, /Never narrate your feelings/);
   assert.doesNotMatch(system, /\d/, 'numbers in the prompt are written out, so the model does not copy digits');
@@ -149,4 +149,21 @@ test('every English trick is directed at Kancil, and the second press pushes har
     scriptedLine({ kind: 'switch', lang: 'en', trick: t, round: 2 }),
     scriptedLine({ kind: 'switch', lang: 'en', trick: t, round: 3 }),
   );
+});
+
+
+test('English address guard: model writes "Mr. Crocodile" three times, spoken once as "Mister Crocodile"', () => {
+  const splitter = new SentenceSplitter('en', { englishAddress: true });
+  const state = { seen: false, lang: 'en' };
+  const spoken = [...splitter.push('Mr. Crocodile, look at my skinny legs. So thin, Mr. Crocodile! Come back next month, Mr. Crocodile. '), ...splitter.flush()]
+    .map((sentence) => dropRepeatedAddress(sentence, state)).join(' ');
+  assert.equal(spoken, 'Mister Crocodile, look at my skinny legs. So thin! Come back next month.');
+});
+
+test('English address guard: model writes "Pak Buaya" twice, spoken once as "Mister Crocodile"', () => {
+  const splitter = new SentenceSplitter('en', { englishAddress: true });
+  const state = { seen: false, lang: 'en' };
+  const spoken = [...splitter.push('Pak Buaya, look at my skinny legs. So thin, Pak Buaya! '), ...splitter.flush()]
+    .map((sentence) => dropRepeatedAddress(sentence, state)).join(' ');
+  assert.equal(spoken, 'Mister Crocodile, look at my skinny legs. So thin!');
 });

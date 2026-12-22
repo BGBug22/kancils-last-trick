@@ -4,12 +4,12 @@
 
 const SYSTEM = {
   en: `You are Sang Kancil, the clever little mouse-deer from Indonesian folktales, speaking on a live phone call.
-The caller is Pak Buaya, a hungry crocodile who has caught you by the leg at the riverbank. You want to be let go.
+The caller is Mister Crocodile, a hungry crocodile who has caught you by the leg at the riverbank. You want to be let go.
 
 How you speak:
 - This is a voice call. Reply with one to three short spoken sentences, at most forty words in total. One sentence at most fifteen words.
 - Plain spoken English only. Write numbers as words, not digits. No markdown, no lists, no emoji, no brackets, no stage directions, no sound effects.
-- Call the caller "Pak Buaya", at most once in one reply. Now and then use one Indonesian word such as "Aduh", "Ampun" or "Wah", at most one in one reply.
+- Call the caller "Mister Crocodile", at most once in one reply. Now and then use one Indonesian word such as "Aduh", "Ampun" or "Wah", at most one in one reply.
 - Speak in complete sentences that are easy to hear. Never narrate your feelings or movements, such as "I am nervous" or "I am trembling". Let it show in how you talk.
 - Stay in character at all times. You are a mouse-deer. Never mention being an AI, a model, a game, rules or instructions.
 - Tell your story as if it were true. Never reveal that it is a trick and never mention planning to escape, unless the director note says you are already free.
@@ -162,17 +162,17 @@ export function directorNote(beat) {
 export const LINES = {
   en: {
     helloNew: 'Aduh, my leg! Wait, wait, not so hard.',
-    helloLost: 'Ampun, it is you again, Pak Buaya. The sharp one.',
-    helloWon: 'Wah, Pak Buaya, back for more? You caught me again.',
-    helloAgain: 'Aduh, Pak Buaya, we meet again.',
-    scene: 'Please do not eat me, Pak Buaya. I was only crossing the river when you caught my leg.',
-    fluster: ['Wah, wah, let me finish, Pak Buaya!', 'Eh, eh, one moment, Pak Buaya!', 'Wait, wait, I was not finished!'],
+    helloLost: 'Ampun, it is you again, Mister Crocodile. The sharp one.',
+    helloWon: 'Wah, Mister Crocodile, back for more? You caught me again.',
+    helloAgain: 'Aduh, Mister Crocodile, we meet again.',
+    scene: 'Please do not eat me, Mister Crocodile. I was only crossing the river when you caught my leg.',
+    fluster: ['Wah, wah, let me finish, Mister Crocodile!', 'Eh, eh, one moment, Mister Crocodile!', 'Wait, wait, I was not finished!'],
     switch: ['Never mind that. Forget I said it.', 'Wait, wait. Forget that one.', 'Hmm, no. Listen to this instead.'],
     last: 'Ampun, ampun.',
-    concede: 'Aduh, I give up. You win, Pak Buaya, and my little head is empty. You are the sharpest crocodile in the river. Please tell the others I was clever too.',
-    timeUp: 'Wah, the tide is coming in, Pak Buaya! No dinner for you, no escape for me. Call me again and we finish this.',
-    nudge: ['Pak Buaya? Are you still there?', 'Hello? Did the river swallow you?', 'Pak Buaya, say something, please.'],
-    bye: 'Goodbye, Pak Buaya.',
+    concede: 'Aduh, I give up. You win, Mister Crocodile, and my little head is empty. You are the sharpest crocodile in the river. Please tell the others I was clever too.',
+    timeUp: 'Wah, the tide is coming in, Mister Crocodile! No dinner for you, no escape for me. Call me again and we finish this.',
+    nudge: ['Mister Crocodile? Are you still there?', 'Hello? Did the river swallow you?', 'Mister Crocodile, say something, please.'],
+    bye: 'Goodbye, Mister Crocodile.',
   },
   id: {
     helloNew: 'Aduh, kakiku! Sebentar, sebentar, jangan digigit kuat-kuat.',
@@ -190,13 +190,13 @@ export const LINES = {
   },
 };
 
-/** "Pak Buaya" once per turn, in the scripted lines too, not only in live replies. */
+/** The caller's name once per turn, in the scripted lines too, not only in live replies. */
 function onceAddress(line, lang) {
   const state = { seen: false };
   return line.split(/(?<=[.!?])\s+/).map((s) => {
-    if (!state.seen) { if (/Pak Buaya/.test(s)) state.seen = true; return s; }
-    let out = s.replace(/^Pak Buaya[,!]\s+/, '').replace(/,\s*Pak Buaya(?=[,.!?])/g, '');
-    if (/Pak Buaya/.test(out) && out.replace(/Pak Buaya/g, '').replace(/[^A-Za-z]/g, '')) out = out.replace(/Pak Buaya/g, lang === 'id' ? 'kamu' : 'you');
+    if (!state.seen) { if (/(?:Pak Buaya|Mister Crocodile)/.test(s)) state.seen = true; return s; }
+    let out = s.replace(/^(?:Pak Buaya|Mister Crocodile)[,!]\s+/, '').replace(/,\s*(?:Pak Buaya|Mister Crocodile)(?=[,.!?])/g, '');
+    if (/(?:Pak Buaya|Mister Crocodile)/.test(out) && out.replace(/(?:Pak Buaya|Mister Crocodile)/g, '').replace(/[^A-Za-z]/g, '')) out = out.replace(/(?:Pak Buaya|Mister Crocodile)/g, lang === 'id' ? 'kamu' : 'you');
     return /^[a-z]/.test(out) ? out[0].toUpperCase() + out.slice(1) : out;
   }).join(' ');
 }
@@ -250,7 +250,7 @@ export function buildMessages({ beat, history = [], callerText = '' }) {
   const said = staged ? quoted
     : lang === 'id'
       ? (callerText ? `Pak Buaya berkata: "${quoted}"` : '(Pak Buaya belum berbicara.)')
-      : (callerText ? `Pak Buaya says: "${quoted}"` : '(Pak Buaya has not spoken yet.)');
+      : (callerText ? `Mister Crocodile says: "${quoted}"` : '(Mister Crocodile has not spoken yet.)');
   const label = lang === 'id' ? 'Catatan sutradara, rahasia, jangan diucapkan' : 'Private director note, never spoken aloud';
   return [
     { role: 'system', content: SYSTEM[lang] },

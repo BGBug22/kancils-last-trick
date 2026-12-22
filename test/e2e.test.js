@@ -27,7 +27,7 @@ test('crocodile wins: four refusals, four different tricks, then "end"', async (
     const lines = kancilLines(r);
     assert.equal(lines.length, 6);
     assert.match(lines[0], /^Aduh, my leg!/);
-    assert.match(lines.at(-1), /You win, Pak Buaya/);
+    assert.match(lines.at(-1), /You win, Mister Crocodile/);
     const end = r.outbound.at(-1);
     assert.equal(end.type, 'end');
     assert.equal(JSON.parse(end.handoffData).ending, 'crocodile_wins');
@@ -94,7 +94,7 @@ test('memory across calls: greets a returning caller and does not repeat failed 
     const r2 = await runScript({ url: s.url, setup: { from }, steps: say('Hmm.', 'No.', 'No.', 'No.', 'No.') });
     const used2 = s.logs.filter((l) => l.event === 'kancil' && l.trick).map((l) => l.trick);
     assert.match(kancilLines(r1)[0], /^Aduh, my leg!/);
-    assert.match(kancilLines(r2)[0], /it is you again, Pak Buaya/);
+    assert.match(kancilLines(r2)[0], /it is you again, Mister Crocodile/);
     for (const id of new Set(used2)) assert.ok(!used1.includes(id), `trick ${id} was repeated on the second call`);
     assert.equal(s.logs.find((l) => l.event === 'call_start').priorCalls, 1);
     const rec = new CallerMemory({ dir: s.dataDir }).get(from);
@@ -151,7 +151,7 @@ test('an explicit English parameter is not overridden by detection', async () =>
   const s = await mockServer();
   try {
     const r = await runScript({ url: s.url, setup: { from: '+15550100019', lang: 'en' }, steps: say('Aku tidak percaya') });
-    assert.match(kancilLines(r)[1], /Pak Buaya/);
+    assert.match(kancilLines(r)[1], /Mister Crocodile/);
     assert.ok(!s.logs.some((l) => l.event === 'lang_switch'));
   } finally { await s.close(); }
 });

@@ -22,6 +22,17 @@ function numberWords(n, lang) {
 
 const capFirst = (s) => s.replace(/^([^A-Za-z]*)([a-z])/, (_, pre, c) => pre + c.toUpperCase());
 
+/**
+ * English safety net: the caller is "Mister Crocodile" in English (never
+ * "Pak Buaya", and never "Mr.", whose dot the sentence splitter would read
+ * as the end of a sentence). Applied before splitting in English sessions.
+ */
+export function normalizeEnglishAddress(text) {
+  return String(text)
+    .replace(/\bMr\.?\s+Crocodile\b/gi, 'Mister Crocodile')
+    .replace(/\bPak Buaya\b/gi, 'Mister Crocodile');
+}
+
 export function sanitizeForSpeech(text, lang = 'en') {
   const l = lang === 'id' ? 'id' : 'en';
   return capFirst(String(text)
@@ -72,9 +83,18 @@ function splitLong(sentence) {
 
 /** Incremental splitter: feed streamed chunks, get back complete sentences. */
 export class SentenceSplitter {
-  constructor(lang = 'en') { this.buf = ''; this.lang = lang === 'id' ? 'id' : 'en'; }
+  constructor(lang = 'en', { englishAddress = false } = {}) { this.buf = ''; this.lang = lang === 'id' ? 'id' : 'en'; this.englishAddress = englishAddress && this.lang === 'en'; }
   push(chunk) {
     this.buf += chunk;
+    let hold = '';
+    if (this.englishAddress) {
+      // Hold a possible partial address at the buffer end ("Mr", "Mr. Croco",
+      // "Pak Buay") until the next chunk decides it, so it can be normalised
+      // whole instead of being split at the dot in "Mr.".
+      const m = this.buf.match(/(?:\bMr\.(?:\s+(?:C|Cr|Cro|Croc|Croco|Crocod|Crocodi|Crocodil)?)?|\bMr|\bPak(?:\s+(?:B|Bu|Bua|Buay)?)?|\bMister(?:\s+(?:C|Cr|Cro|Croc|Croco|Crocod|Crocodi|Crocodil)?)?)$/i);
+      if (m) { hold = m[0]; this.buf = this.buf.slice(0, -hold.length); }
+      this.buf = normalizeEnglishAddress(this.buf);
+    }
     const out = [];
     // lazy: skips over punctuation that is not followed by a space ("3.5", "!**")
     const re = /[\s\S]*?[.!?]+["')*_]*(?=\s)/y;
@@ -86,10 +106,11 @@ export class SentenceSplitter {
       out.push(m[0]);
       idx = re.lastIndex;
     }
-    this.buf = this.buf.slice(idx);
+    this.buf = this.buf.slice(idx) + hold;
     return out.map((s) => sanitizeForSpeech(s, this.lang)).filter(Boolean).flatMap(splitLong);
   }
   flush() {
+    if (this.englishAddress) this.buf = normalizeEnglishAddress(this.buf);
     const rest = sanitizeForSpeech(this.buf, this.lang);
     this.buf = '';
     return rest ? splitLong(rest) : [];
@@ -114,20 +135,20 @@ export function harmonizeIndonesian(sentence) {
 }
 
 /**
- * Saying "Pak Buaya" in every sentence sounds like a recording. Keeps the first one in a turn and drops the rest.
+ * Saying the caller's name in every sentence sounds like a recording. Keeps the first one in a turn and drops the rest.
  * @param {string} sentence
  * @param {{seen:boolean}} state one object per spoken turn
  */
 export function dropRepeatedAddress(sentence, state) {
-  let out = String(sentence);
+  let out = state.lang === 'en' ? normalizeEnglishAddress(sentence) : String(sentence);
   if (state.seen) {
     out = out
-      .replace(/^Pak Buaya[,!]\s+/, '')                 // "Pak Buaya, lihat batu itu!" -> "Lihat batu itu!"
-      .replace(/,\s*Pak Buaya(?=[,.!?])/g, '');          // "Kasihan kamu, Pak Buaya." -> "Kasihan kamu."
-    if (/Pak Buaya/.test(out) && out.replace(/Pak Buaya/g, '').replace(/[^A-Za-z]/g, '')) out = out.replace(/Pak Buaya/g, state.lang === 'id' ? 'kamu' : 'you'); // "Poor Pak Buaya." -> "Poor you."
+      .replace(/^(?:Pak Buaya|Mister Crocodile)[,!]\s+/, '')                 // "Pak Buaya, lihat batu itu!" -> "Lihat batu itu!"
+      .replace(/,\s*(?:Pak Buaya|Mister Crocodile)(?=[,.!?])/g, '');          // "Kasihan kamu, Pak Buaya." -> "Kasihan kamu."
+    if (/(?:Pak Buaya|Mister Crocodile)/.test(out) && out.replace(/(?:Pak Buaya|Mister Crocodile)/g, '').replace(/[^A-Za-z]/g, '')) out = out.replace(/(?:Pak Buaya|Mister Crocodile)/g, state.lang === 'id' ? 'kamu' : 'you'); // "Poor Mister Crocodile." -> "Poor you."
     if (out !== sentence) out = capFirst(out);
     if (!/[A-Za-z]/.test(out)) out = String(sentence);  // never leave an empty sentence
   }
-  if (/Pak Buaya/.test(out)) state.seen = true;
+  if (/(?:Pak Buaya|Mister Crocodile)/.test(out)) state.seen = true;
   return out;
 }

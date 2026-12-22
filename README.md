@@ -2,7 +2,7 @@
 
 A voice-first NPC for [Twilio Conversation Relay](https://www.twilio.com/docs/voice/conversationrelay).
 
-You are **Pak Buaya**, the crocodile. You have just caught **Kancil**, the mouse-deer trickster of
+You are **Mister Crocodile** (Pak Buaya in Indonesian), the crocodile. You have just caught **Kancil**, the mouse-deer trickster of
 Indonesian folklore, by the leg. He has a few minutes and a handful of tricks to talk his way out of
 your jaws. Fall for one and he escapes. Refuse them all and you win. Call again and he remembers you,
 and he will not try the tricks that already failed on you.

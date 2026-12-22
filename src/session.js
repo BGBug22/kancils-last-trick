@@ -93,7 +93,7 @@ export class CallSession {
     if (!String(msg.voicePrompt).trim()) {
       // An empty transcript is silence, not an answer: nudge, do not advance the story or lock the language.
       const beat = this.game.onSilence();
-      return beat ? this._enqueue(beat, this.lang === 'id' ? '(Pak Buaya diam saja.)' : '(Pak Buaya says nothing.)') : Promise.resolve();
+      return beat ? this._enqueue(beat, this.lang === 'id' ? '(Pak Buaya diam saja.)' : '(Mister Crocodile says nothing.)') : Promise.resolve();
     }
     this.callerTurns += 1;
     // Language: an explicit setup parameter wins; otherwise guess once from the first thing the caller says.
@@ -148,7 +148,7 @@ export class CallSession {
       if (!beat) return;
       this.idleNudges += 1;
       this.log('idle_nudge', { count: this.idleNudges });
-      this._enqueue(beat, this.lang === 'id' ? '(Pak Buaya diam saja.)' : '(Pak Buaya says nothing.)');
+      this._enqueue(beat, this.lang === 'id' ? '(Pak Buaya diam saja.)' : '(Mister Crocodile says nothing.)');
     }, this.cfg.idleNudgeMs);
     this.idleTimer.unref?.();
   }
@@ -166,7 +166,7 @@ export class CallSession {
     if (ctl.signal.aborted && !beat.ended) return;
     this.stats.turns += 1;
     const messages = buildMessages({ beat, history: this.history, callerText });
-    const splitter = new SentenceSplitter(beat.lang);
+    const splitter = new SentenceSplitter(beat.lang, { englishAddress: beat.lang === 'en' });
     const spoken = [];
     let pending = null;
     let first = true;
@@ -220,7 +220,7 @@ export class CallSession {
       source = 'script';
       this.stats.llmFallbacks += 1;
       this.log('llm_fallback', { reason: failed ? String(failed.message).replace(/\borg_[A-Za-z0-9]+/g, 'org_[redacted]').slice(0, 160) : 'empty reply', beat: beat.kind });
-      const parts = new SentenceSplitter(beat.lang);
+      const parts = new SentenceSplitter(beat.lang, { englishAddress: beat.lang === 'en' });
       const sentences = [...parts.push(`${sanitizeForSpeech(scriptedLine(beat), beat.lang)} `), ...parts.flush()];
       for (const s of sentences) offer(s);
     } else if (firstTokenMs !== null) {
