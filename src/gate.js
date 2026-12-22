@@ -57,8 +57,8 @@ const ABOUT_LAST_TIME = {
   id: /\b(?:terakhir|kemarin|waktu itu|tempo hari|dulu|lagi)\b/i,
 };
 
-const TELLS_A_TRICK = new Set(['pitch', 'switch', 'last_trick']);
-const STORY_GOES_ON = new Set(['open', 'pitch', 'press', 'nudge', 'fluster', 'switch', 'last_trick']);
+export const TELLS_A_TRICK = new Set(['pitch', 'switch', 'last_trick', 'retell']);
+const STORY_GOES_ON = new Set(['open', 'pitch', 'press', 'nudge', 'fluster', 'switch', 'last_trick', 'retell']);
 
 const plain = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
 const count = (s) => plain(s).split(' ').filter(Boolean).length;
@@ -127,6 +127,9 @@ const tooModern = (text, callerText) => {
 };
 const NAMES_A_TRICK = /\btrick(?:s|ed|ing|ster)?\b/i;
 const DENIES_IT = /\b(?:no|not|never|without)\b[^.!?]*\btrick/i;
+// Live call, 23 Dec 2026, 03.46 WIB: "It's a stubborn tree root, not my leg, so hold it first." He wants the opposite.
+// Orders only: "Hold on!", "Please do not eat me" and "If you eat me, who will sing?" are fine.
+const AGAINST_HIMSELF = /(?:^|[,;:!.]\s*|\b(?:so|and|then|just|please|now|must|should|better)\s+)(?:hold (?:it|tight|me|my leg|first)|keep (?:biting|holding|it|chewing)|(?:do not|don't|never) let go|bite (?:me|harder|down|my leg)|eat me)\b/i;
 const ONLY_A_CRY = /^(?:(?:ha|ah|oh|eh|hey|hmm|wah|aduh|ampun|ouch|ow)\W*)+$/i;
 
 const REPLY_WORDS = 34;
@@ -156,6 +159,7 @@ export function gateReaction(sentences, { callerText = '', next = '', said = new
     else if (GIVES_AWAY.en.test(text) && !ABOUT_LAST_TIME.en.test(text)) reason = 'gives_away';
     else if (NAMES_A_TRICK.test(text) && !DENIES_IT.test(text)) reason = 'gives_away';
     else if (KANCIL_WINS.en.test(text) || CROC_WINS.en.test(text)) reason = 'wrong_winner';
+    else if (AGAINST_HIMSELF.test(text) && !/\?["')]*$/.test(text.trim()) && beat?.trick?.id !== 'falling-sky') reason = 'against_himself';
     else if (NOT_FOR_CHILDREN.test(text)) reason = 'not_for_children';
     else if (OUT_OF_CHARACTER.test(text) || tooModern(text, callerText)) reason = 'out_of_character';
     else if (plain(text) === plain(callerText) || onlyEchoes(text, callerText)) reason = 'echo';

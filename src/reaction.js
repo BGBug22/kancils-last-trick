@@ -13,12 +13,12 @@
 import { pressLine, concedeLine } from './persona.js';
 
 /** Beats in which Kancil answers something the caller said. Every other beat is authored from start to end. */
-export const REACTS = new Set(['pitch', 'press', 'fluster', 'switch', 'last_trick']);
+export const REACTS = new Set(['pitch', 'press', 'fluster', 'switch', 'last_trick', 'retell']);
 
 /** The authored half of the reply for one beat. */
 export function storyLine(beat) {
   switch (beat.kind) {
-    case 'pitch': case 'switch': case 'last_trick': return beat.trick.pitch;
+    case 'pitch': case 'switch': case 'last_trick': case 'retell': return beat.trick.pitch;
     case 'press': case 'fluster': return pressLine(beat);
     case 'concede': return concedeLine(beat);
     default: return '';
@@ -33,11 +33,13 @@ const DISBELIEF = /\b(?:lie|lies|liar|lying|trick\w*|fool\w*|believe|trust|cheat
 const QUESTION = /\?\s*$|^(?:(?:so|and|but|well|hmm|oh|wait)[, ]+)*(?:who|what|why|how|where|when|which|is|are|am|do|does|did|can|could|would|should)\b/i;
 const THREAT = /\b(?:eat|eating|bite|biting|hungry|dinner|lunch|breakfast|snack|meal|tasty|delicious|yummy|swallow\w*|chew\w*|taste|teeth)\b/i;
 const GREETING = /^(?:hello|hi|hey|good (?:morning|afternoon|evening)|greetings)\b/i;
+const JUST_HELLO = /^(?:(?:hello|hi|hey|good (?:morning|afternoon|evening)|greetings)\W*)+$/i;
 
 /** What sort of thing did he just say? Only steers the tone; the rules of the game never look at this. */
 export function heardAs(text, intent = 'neutral') {
   const s = String(text).trim();
   if (staged(s)) return intent === 'resist' ? 'refusal' : 'other';
+  if (JUST_HELLO.test(s)) return 'greeting'; // speech-to-text writes "Hello?" for a hesitant hello
   if (OUTSIDE.test(s)) return 'outside';
   if (DISBELIEF.test(s)) return 'disbelief';
   if (QUESTION.test(s)) return 'question';
@@ -49,12 +51,15 @@ export function heardAs(text, intent = 'neutral') {
 /**
  * A bare "No." or "Hello." gives a model nothing to work with, and the free plan allows only a hundred
  * requests a day per model (Groq docs, 23 Dec 2026). Those get an authored reaction at once, with no wait.
+ * So does a bare "Why?": each story has its own answer ready, and it fits better than an improvised one.
  */
-export function needsModel(beat, text) {
+export function needsModel(beat, text, said = new Set()) {
   if (!REACTS.has(beat.kind)) return false;
   const s = String(text ?? '').trim();
   if (!s || staged(s)) return false;
   const kind = heardAs(s, beat.intent);
+  if (kind === 'greeting') return false;
+  if (kind === 'question' && words(s) <= 2 && storyAnswer(beat, said)) return false;
   return kind === 'question' || kind === 'outside' || words(s) >= 4;
 }
 
@@ -120,6 +125,12 @@ export const LEADS = {
 
 const plain = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
 
+/** The story's own answer to a question about it, once per call. */
+function storyAnswer(beat, said) {
+  const line = beat.kind === 'press' ? beat.trick?.because : '';
+  return line && !said.has(plain(line)) ? line : '';
+}
+
 /**
  * One authored reaction for this beat. Rotates with the number of earlier calls and the round, and never
  * repeats a line that is already in `said`, so nobody hears the same quip twice in one call.
@@ -130,10 +141,10 @@ const plain = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').r
 export function authoredLead(beat, text, said = new Set()) {
   if (!REACTS.has(beat.kind)) return '';
   const kind = heardAs(text, beat.intent);
-  const answer = kind === 'question' && beat.kind === 'press' ? beat.trick?.because : '';
-  if (answer && !said.has(plain(answer))) return answer;
+  const answer = kind === 'question' ? storyAnswer(beat, said) : '';
+  if (answer) return answer;
   let pool = LEADS[kind];
-  if (beat.kind === 'fluster') pool = LEADS.cut;
+  if (beat.kind === 'fluster' || beat.kind === 'retell') pool = LEADS.cut;
   else if (kind === 'refusal' && beat.kind === 'last_trick') pool = LEADS.last;
   else if (kind === 'refusal' && beat.kind === 'switch') pool = [...LEADS.refusal, ...LEADS.drop];
   const start = (beat.memory?.calls ?? 0) * 3 + (beat.round ?? 1) + (beat.pressCount ?? 0);
@@ -211,6 +222,7 @@ function situation(beat) {
     case 'pitch': return `These are his first words to you. ${NEW_STORY}`;
     case 'press': return `You are in the middle of telling him this. ${beat.trick.premise}`;
     case 'fluster': return `He cut you off in the middle of a sentence, so sound startled. You are telling him this. ${beat.trick.premise}`;
+    case 'retell': return `He talked over you, so he has not heard your new story yet. Sound startled. ${NEW_STORY}`;
     case 'switch': return `He did not go along with this story. ${beat.failedTrick?.premise ?? ''} You are dropping it now. ${NEW_STORY}`;
     case 'last_trick': return `He did not go along with this story. ${beat.failedTrick?.premise ?? ''} You are dropping it now, and the next one is your very last chance. ${NEW_STORY}`;
     default: return '';

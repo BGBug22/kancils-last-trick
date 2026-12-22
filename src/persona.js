@@ -113,6 +113,8 @@ export function directorNote(beat) {
         return join(['Dia belum setuju dan belum menolak. Kalau dia bertanya, jawab dulu dengan singkat. Lalu desak lagi dengan siasat yang sama dari sisi lain, dan tutup dengan pertanyaan pendek.', trick, sample(pressLine(beat)), mood]);
       case 'fluster':
         return join([`Dia baru saja memotong ucapanmu${beat.cutOff ? ` tepat setelah kamu berkata: "${beat.cutOff}"` : ''}. Gelagapan sebentar, misalnya "Eh, eh, sebentar!", lalu lanjutkan siasat yang sama dengan lebih singkat.`, trick, sample(pressLine(beat)), mood]);
+      case 'retell':
+        return join(['Kamu baru mulai siasat baru, tapi dia terus bicara, jadi dia belum mendengarnya. Gelagapan sebentar, misalnya "Eh, eh, sebentar!", lalu ceritakan siasat itu dari awal dengan singkat.', trick, sample(t?.pitch), mood]);
       case 'switch':
         return join([`Siasatmu "${beat.failedTrick?.name}" baru saja gagal${beat.wasInterrupted ? ' karena dia terus memotong ucapanmu' : ''}. Jawab dulu pertanyaan atau kata-katanya dengan singkat dan nyambung, satu kalimat, baru tinggalkan siasat itu dengan satu kalimat pendek tanpa mengaku bohong, misalnya "Ya sudah, lupakan yang tadi." Lalu langsung coba siasat lain yang sama sekali berbeda.`, trick, sample(t?.pitch), mood]);
       case 'last_trick':
@@ -148,6 +150,8 @@ export function directorNote(beat) {
       return join(['He has not agreed and has not refused. If he asked something, answer it briefly first. Then push the same story from a new angle, and end with a short question.', trick, sample(pressLine(beat)), mood]);
     case 'fluster':
       return join([`He just talked over you and cut you off${beat.cutOff ? ` right after you said: "${beat.cutOff}"` : ''}. Be flustered for a moment, for example "Eh, eh, one moment!", then continue the same story, shorter this time.`, trick, sample(pressLine(beat)), mood]);
+    case 'retell':
+      return join(['You had just started a new story, but he kept talking, so he has not heard it. Be flustered for a moment, for example "Eh, eh, one moment!", then tell that story from the beginning, briefly.', trick, sample(t?.pitch), mood]);
     case 'switch':
       return join([`He did not believe "${beat.failedTrick?.name}"${beat.wasInterrupted ? ' and he kept cutting you off' : ''}. First answer his question or words briefly and directly, one sentence, then drop it with one short sentence without admitting it was a lie, for example "Never mind that." Then tell him a completely different story at once.`, trick, sample(t?.pitch), mood]);
     case 'last_trick':
@@ -318,6 +322,7 @@ function rawScriptedLine(beat) {
     case 'pitch': return t.pitch;
     case 'press': return pressLine(beat);
     case 'fluster': return `${variant(L.fluster, beat)} ${pressLine(beat)}`;
+    case 'retell': return `${variant(L.fluster, beat)} ${t.pitch}`;
     case 'switch': return `${variant(L.switch, beat)} ${t.pitch}`;
     case 'last_trick': return `${L.last} ${t.pitch}`;
     case 'escape': return t.escape;

@@ -4,12 +4,13 @@
 // Kancil gets a limited number of tricks and a limited amount of time to talk his way out.
 
 import { TRICKS, LAST_TRICKS, localize } from './tricks.js';
-import { classifyIntent, classifyDigit } from './intent.js';
+import { analyzeIntent, classifyDigit } from './intent.js';
 
 export const DEFAULTS = {
   maxRounds: 4,            // 3 ordinary tricks + 1 "last trick"
   maxPressPerTrick: 2,     // neutral answers Kancil will push through before giving up on a trick
   interruptsToAbandon: 2,  // barge-ins on the same trick before Kancil drops it
+  maxRetells: 2,           // stories per call that he starts again because the caller talked over them
   timeLimitMs: 180_000,
   startConfidence: 80,
 };
@@ -45,6 +46,9 @@ export class Game {
     this.interruptsOnTrick = 0;
     this.justInterrupted = false;
     this.lastCutOff = '';
+    this.unheard = null;        // 'all' | 'part': the story on the table was cut off before he could hear it
+    this.retold = false;        // it was already told a second time
+    this.retells = 0;
     this.ending = null;
     this.failedThisCall = [];   // [{id, reason}]
     this.usedThisCall = [];
@@ -110,6 +114,8 @@ export class Game {
     this.usedThisCall.push(this.trick.id);
     this.pressCount = 0;
     this.interruptsOnTrick = 0;
+    this.unheard = null;
+    this.retold = false;
     return isLast;
   }
 
@@ -128,9 +134,30 @@ export class Game {
     return this._beat('open');
   }
 
-  /** The caller talked over Kancil. Returns a status object (no speech is produced here). */
-  onInterrupt(utteranceUntilInterrupt = '') {
+  /**
+   * The story on the table was never spoken, or cut off before he could hear it. Speech-to-text often splits
+   * "No, I will eat you!" in two: the "No" already starts a new story, and he talks right over it.
+   */
+  markUnheard(share = 0) {
+    if (this.phase !== 'playing' || !this.sceneDone || share >= 0.5) return;
+    if (this.retold || this.retells >= this.cfg.maxRetells) return; // someone who cuts off everything is refusing
+    this.unheard = share < 0.25 ? 'all' : 'part';
+  }
+
+  /**
+   * The caller talked over Kancil. Returns a status object (no speech is produced here).
+   * @param {string} [utteranceUntilInterrupt]
+   * @param {object} [o]
+   * @param {number} [o.storyHeard] share of a newly started story he heard, 0 to 1; 1 for any other reply
+   */
+  onInterrupt(utteranceUntilInterrupt = '', { storyHeard = 1 } = {}) {
     if (this.phase !== 'playing') return { ignored: true, mood: this.mood };
+    this.markUnheard(storyHeard);
+    if (this.unheard === 'all') {
+      // He simply went on talking. That is not a second barge-in, so it costs Kancil nothing.
+      this.lastCutOff = String(utteranceUntilInterrupt || '');
+      return { ignored: false, tellAgain: true, mood: this.mood, confidence: this.confidence, willAbandonTrick: false };
+    }
     this.confidence = clamp(this.confidence - 25, 0, 100);
     this.interruptsOnTrick += 1;
     this.justInterrupted = true;
@@ -143,11 +170,12 @@ export class Game {
     };
   }
 
-  onDtmf(digit) { return this._advance(classifyDigit(digit), { via: 'dtmf', digit }); }
+  onDtmf(digit) { return this._advance(classifyDigit(digit), { via: 'dtmf', digit, plain: digit === '1' }); }
   /** `didNotMeanIt` is the referee's veto (referee.js): it can turn "he gave in" into "not yet", never the other way round. */
   onCallerTurn(text, { didNotMeanIt = false } = {}) {
-    const intent = classifyIntent(text, localize(this.trick, this.lang), this.lang);
-    return this._advance(didNotMeanIt && intent === 'fall' ? 'neutral' : intent, { via: 'speech' });
+    const { intent, events } = analyzeIntent(text, localize(this.trick, this.lang), this.lang);
+    const plain = events.some((e) => e.why === 'release'); // "you can go" needs no story
+    return this._advance(didNotMeanIt && intent === 'fall' ? 'neutral' : intent, { via: 'speech', plain });
   }
 
   /** The caller has gone quiet. Kancil checks he is still there; the story does not advance. */
@@ -197,6 +225,16 @@ export class Game {
     if (this.timeLeftMs() <= 0) {
       this._end('time_up');
       return this._beat('time_up', { intent, ...extra });
+    }
+
+    const { unheard } = this;
+    this.unheard = null;
+    // Whatever he said, it was not about a story he did not hear. Tell it again; it neither fails nor succeeds unheard.
+    // Of a story he heard in part, a refusal counts. Only "hmm?" or "what?" gets it told again.
+    if ((unheard === 'all' && !(intent === 'fall' && extra.plain)) || (unheard === 'part' && intent === 'neutral')) {
+      this.retold = true;
+      this.retells += 1;
+      return this._beat('retell', { intent, wasInterrupted: true, ...extra });
     }
 
     if (intent === 'fall') {

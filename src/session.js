@@ -4,7 +4,7 @@
 import { Game } from './game.js';
 import { buildMessages, scriptedLine } from './persona.js';
 import { SentenceSplitter, sanitizeForSpeech, harmonizeIndonesian, dropRepeatedAddress } from './speech.js';
-import { gateReply, gateReaction } from './gate.js';
+import { gateReply, gateReaction, TELLS_A_TRICK } from './gate.js';
 import { isDoubtful, secondOpinion } from './referee.js';
 import { localize } from './tricks.js';
 import { REACTS, needsModel, authoredLead, storyLine, buildReactionMessages, trimCry, leadKey } from './reaction.js';
@@ -24,6 +24,8 @@ const DEFAULTS = {
   // Whether Conversation Relay reports silence some other way is NOT verified yet (stage 3).
   idleNudgeMs: 25_000,
   idleNudgeMax: 2,
+  // A cough can cut Kancil off without a word reaching us. Nobody would speak again; this is when he does.
+  cutNudgeMs: 10_000,
   bcp47: { en: 'en-US', id: 'id-ID' },
   // How a reply is made, per language. "free": the model writes the whole reply (persona.js).
   // "reaction": the model writes one short answer, the story line is authored (reaction.js, English only).
@@ -62,6 +64,9 @@ export class CallSession {
     this.turns = [];              // "reaction" style: { he, lead, next, heard } per reply
     this.saidLeads = new Set();   // reactions already spoken in this call
     this.doubt = null;            // { text, ctl } while the referee is thinking
+    this.preparing = null;        // the beat whose reply is not sent yet
+    this.lastReply = null;        // { beat, lead, text } as it was sent
+    this.callerStoppedAt = null;  // by Twilio's speaker events
     this.abort = null;
     this.turn = Promise.resolve();
     this.recorded = false;
@@ -69,7 +74,7 @@ export class CallSession {
     this.idleTimer = null;
     this.idleNudges = 0;
     this.endTimer = null;
-    this.stats = { turns: 0, llmFallbacks: 0, gateDrops: 0, firstTokenMs: [] };
+    this.stats = { turns: 0, llmFallbacks: 0, gateDrops: 0, firstTokenMs: [], waitsMs: [] };
   }
 
   /** Feed one validated inbound message. Returns a promise that settles when the reply (if any) has been sent. */
@@ -80,7 +85,8 @@ export class CallSession {
       case 'interrupt': return this._onInterrupt(msg);
       case 'dtmf': return this._onDtmf(msg);
       case 'error': this.log('twilio_error', { description: msg.description }); return Promise.resolve();
-      default: return Promise.resolve(); // "info" and anything else: nothing to do
+      case 'info': this._onInfo(msg); return Promise.resolve();
+      default: return Promise.resolve();
     }
   }
 
@@ -91,7 +97,7 @@ export class CallSession {
     if (asked) { this.lang = asked; this.langLocked = true; }
     const record = this.memory.get(this.from);
     this.game = new Game({ memory: record, now: this.now, config: this.cfg.game, lang: this.lang });
-    this.log('call_start', { caller: this.memory.keyFor(this.from)?.slice(0, 8) ?? 'anonymous', priorCalls: record.calls, lang: this.lang, langFromParameter: this.langLocked });
+    this.log('call_start', { caller: this.memory.keyFor(this.from)?.slice(0, 8) ?? 'anonymous', priorCalls: record.calls, lang: this.lang, langFromParameter: this.langLocked, stt: msg.customParameters?.stt ? String(msg.customParameters.stt).slice(0, 12) : undefined });
     const beat = this.game.start();
     this.timer = setTimeout(() => {
       const b = this.game.onTimeout();
@@ -132,6 +138,7 @@ export class CallSession {
   }
 
   _answer(text, verdict = {}) {
+    this._noteUnsent();
     const beat = this.game.onCallerTurn(text, verdict);
     if (beat.kind === 'after_end') return Promise.resolve();
     return this._enqueue(beat, text);
@@ -161,10 +168,27 @@ export class CallSession {
     doubt?.ctl.abort(new Error(why));
   }
 
+  /**
+   * events="speaker-events" (Twilio): { name: 'agentSpeaking' | 'clientSpeaking', value: 'on' | 'off' }. The docs name
+   * the events but show no example; the shape is from public reports. They only feed the clock, never the story.
+   */
+  _onInfo(msg) {
+    const kancil = msg.name === 'agentSpeaking';
+    if ((!kancil && msg.name !== 'clientSpeaking') || !['on', 'off'].includes(msg.value)) return;
+    const on = msg.value === 'on';
+    this.log('speaking', { who: kancil ? 'kancil' : 'caller', on });
+    if (!kancil) this.callerStoppedAt = on ? null : this.now();
+    else if (on && this.callerStoppedAt !== null) {
+      this.stats.waitsMs.push(this.now() - this.callerStoppedAt);
+      this.callerStoppedAt = null;
+    }
+  }
+
   _onDtmf(msg) {
     if (!this.game) return Promise.resolve();
     this._callerActive();
     this._dropDoubt('he pressed a key');
+    this._noteUnsent();
     const beat = this.game.onDtmf(msg.digit);
     if (beat.kind === 'after_end') return Promise.resolve();
     const note = this.lang === 'id' ? `(menekan tombol ${msg.digit})` : `(presses key ${msg.digit})`;
@@ -175,7 +199,9 @@ export class CallSession {
     if (!this.game) return Promise.resolve();
     this._callerActive();
     this.abort?.abort(new Error('caller interrupted'));
-    const status = this.game.onInterrupt(msg.utteranceUntilInterrupt ?? '');
+    const heard = this._heardOfLastReply(msg.utteranceUntilInterrupt);
+    const storyHeard = heard !== null && TELLS_A_TRICK.has(this.lastReply.beat.kind) ? heard : 1;
+    const status = this.game.onInterrupt(msg.utteranceUntilInterrupt ?? '', { storyHeard });
     // The caller only heard part of the last reply: remember what was actually heard.
     const lastAssistant = this.history.findLast?.((h) => h.role === 'assistant');
     if (lastAssistant && typeof msg.utteranceUntilInterrupt === 'string') {
@@ -183,8 +209,27 @@ export class CallSession {
       const lastTurn = this.turns.at(-1);
       if (lastTurn) lastTurn.heard = `${msg.utteranceUntilInterrupt}...`;
     }
-    this.log('interrupt', { mood: status.mood, willAbandonTrick: status.willAbandonTrick });
+    this.log('interrupt', { mood: status.mood, willAbandonTrick: status.willAbandonTrick, replyHeard: heard === null ? null : Number(heard.toFixed(2)), tellAgain: Boolean(status.tellAgain) });
+    this._armIdle(this.cfg.cutNudgeMs);
     return Promise.resolve();
+  }
+
+  /** He spoke again before a new story was even sent: it never reached him. */
+  _noteUnsent() {
+    if (this.preparing && TELLS_A_TRICK.has(this.preparing.kind)) this.game.markUnheard();
+  }
+
+  /** How much of the story in the last reply was spoken before he cut in, from 0 to 1. Null when Twilio does not say. */
+  _heardOfLastReply(until) {
+    if (!this.lastReply || typeof until !== 'string') return null;
+    const flat = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const all = flat(this.lastReply.text);
+    const got = flat(until);
+    // Words of an older reply mean that nothing of this one was spoken yet.
+    const at = got ? all.indexOf(got.slice(0, 40)) : -1;
+    if (at < 0) return 0;
+    const lead = this.lastReply.lead ? flat(this.lastReply.lead).length + 1 : 0;
+    return Math.max(0, Math.min(1, (at + got.length - lead) / Math.max(1, all.length - lead)));
   }
 
   _callerActive() {
@@ -192,7 +237,7 @@ export class CallSession {
     clearTimeout(this.idleTimer);
   }
 
-  _armIdle() {
+  _armIdle(ms = this.cfg.idleNudgeMs) {
     clearTimeout(this.idleTimer);
     if (!this.cfg.idleNudgeMs || this.idleNudges >= this.cfg.idleNudgeMax || !this.game || this.game.ended) return;
     this.idleTimer = setTimeout(() => {
@@ -201,7 +246,7 @@ export class CallSession {
       this.idleNudges += 1;
       this.log('idle_nudge', { count: this.idleNudges });
       this._enqueue(beat, this.lang === 'id' ? '(Pak Buaya diam saja.)' : '(Mister Crocodile says nothing.)');
-    }, this.cfg.idleNudgeMs);
+    }, ms);
     this.idleTimer.unref?.();
   }
 
@@ -210,6 +255,7 @@ export class CallSession {
     this.abort?.abort(new Error('superseded by a newer turn'));
     const ctl = new AbortController();
     this.abort = ctl;
+    this.preparing = beat;
     this.turn = this.turn.then(() => this._speak(beat, callerText, ctl)).catch((e) => this.log('turn_error', { error: String(e?.message ?? e) }));
     return this.turn;
   }
@@ -298,6 +344,7 @@ export class CallSession {
     }
     if (pending !== null) { spoken.push(pending); pending = null; }
     if (spoken.length) emit(spoken.join(' '), true);
+    this._sent(beat, '', spoken.join(' '));
 
     this.history.push({ role: 'user', content: this._userLine(callerText) }, { role: 'assistant', content: spoken.join(' ') });
     this.log('kancil', { beat: beat.kind, trick: beat.trick?.id, mood: beat.mood, lang: beat.lang, source, model: source === 'llm' ? info.model : undefined, firstTokenMs: firstTokenMs === null ? null : Math.round(firstTokenMs), totalMs: Math.round(performance.now() - t0), text: spoken.join(' ') });
@@ -319,7 +366,7 @@ export class CallSession {
     let source = 'script';
     let firstTokenMs = null;
 
-    if (needsModel(beat, callerText)) {
+    if (needsModel(beat, callerText, this.saidLeads)) {
       let failed = null;
       const got = [];
       let late = false;
@@ -373,6 +420,7 @@ export class CallSession {
     lead = trimCry(lead, next);
     const text = [lead, sanitizeForSpeech(next, beat.lang)].filter(Boolean).join(' ');
     this.send(textMessage(text, true, this.cfg.emitLang ? { lang: this.cfg.bcp47.en } : {}));
+    this._sent(beat, lead, text);
 
     this.turns.push({ he: callerText, lead, next });
     this.history.push({ role: 'user', content: this._userLine(callerText) }, { role: 'assistant', content: text });
@@ -380,6 +428,11 @@ export class CallSession {
 
     if (beat.ended) this._finish(beat, text);
     else this._armIdle();
+  }
+
+  _sent(beat, lead, text) {
+    this.lastReply = { beat, lead, text };
+    if (this.preparing === beat) this.preparing = null;
   }
 
   _userLine(callerText) {
@@ -401,7 +454,7 @@ export class CallSession {
     this.recorded = true;
     const result = this.game.result();
     this.memory.recordCall(this.from, result);
-    this.log('call_end', { ...result, llm: this.llm.name, llmFallbacks: this.stats.llmFallbacks, gateDrops: this.stats.gateDrops });
+    this.log('call_end', { ...result, llm: this.llm.name, llmFallbacks: this.stats.llmFallbacks, gateDrops: this.stats.gateDrops, waitsMs: this.stats.waitsMs });
   }
 
   /** Call when the WebSocket closes (caller hung up, or the story ended). */

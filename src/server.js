@@ -40,6 +40,29 @@ import { buildId } from './build.js';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_CALL_MS = 5 * 60_000;
 
+/**
+ * Ways to decide that an English caller has finished speaking. Attribute names and ranges are from Twilio's
+ * ConversationRelay docs (read 23 Dec 2026). By default a turn is over when speech-to-text says so. In the live
+ * call of that night this cut "No, I will eat you!" in two, and Kancil answered "Why?" a second later than "No."
+ */
+export const STT_PROFILES = {
+  default: {},
+  flux: { transcriptionProvider: 'Deepgram', speechModel: 'flux' },  // Deepgram's model for turns
+  turn: { turnDetection: true },                                     // Twilio's model for turns, from the sound
+  timeout: { speechTimeout: 700 },                                   // a fixed wait after his last word
+};
+
+/** STT_EN=flux picks one; STT_EN=flux,turn gives each English call the next one, to compare them. */
+export function sttFromEnv(env = process.env, onWarn = (m) => console.warn(m)) {
+  const names = String(env.STT_EN ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const known = names.filter((n) => Object.hasOwn(STT_PROFILES, n));
+  if (known.length < names.length) onWarn(`STT_EN has unknown names; using ${known.join(', ') || 'default'}`);
+  return known.length ? known : ['default'];
+}
+
+// What a crocodile is likely to say, and names that no speech recogniser expects.
+const HINTS_EN = 'Kancil, Mister Crocodile, mouse-deer, I will eat you, you are lying, tree root, ginger, golden gong, poison berries, antidote, durian';
+
 export function makeLLM(env = process.env) {
   if ((env.LLM_MODE ?? 'groq') === 'mock') return new MockLLM();
   const model = env.GROQ_MODEL ?? 'openai/gpt-oss-20b';
@@ -100,9 +123,8 @@ export function configFromEnv(env = process.env, onWarn) {
     voice: env.TWILIO_VOICE_ID ?? 'gmnazjXOFoOcWA59sd5m-v4-0.35_0.8',
     // Kancil has one voice in both languages; TWILIO_VOICE_ID_EN gives English another one.
     voiceEn: env.TWILIO_VOICE_ID_EN || 'gmnazjXOFoOcWA59sd5m-v4-0.35_0.8',
-    // Optional English speech-to-text model, for example "flux" (Deepgram, detects the end of a
-    // turn itself). Empty keeps Twilio's default. Flux has no Indonesian, so that side never uses it.
-    sttModelEn: env.STT_MODEL_EN || '',
+    // English only: Flux has no Indonesian, and the Indonesian side was tuned by ear as it is.
+    sttEn: sttFromEnv(env, onWarn),
     lang: env.CALL_LANG ?? 'id-ID',
     killSwitch: env.KILL_SWITCH === '1',
     requireGuards: env.REQUIRE_GUARDS === '1',
@@ -173,6 +195,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
   const sessions = new Set();
   const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 3, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6, maxGlobalPerHour: g.maxGlobalPerHour ?? 20, maxGlobalPerDay: g.maxGlobalPerDay ?? 25, dailyFile: join(dataDir, 'daily-starts.json'), onWarn: (message) => logger('call_limit_warning', { message }), ...(g.now ? { now: g.now } : {}) });
   limiter.setKillSwitch(Boolean(g.killSwitch));
+  let englishCalls = 0;
   const testPage = readFileSync(join(ROOT, 'public', 'uji.html'), 'utf8');
   const voiceSdk = readFileSync(join(ROOT, 'node_modules', '@twilio', 'voice-sdk', 'dist', 'twilio.min.js'));
 
@@ -246,6 +269,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
           res.end(refusalTwiml(refusalMessage(peek.reason, wantEn ? 'en' : 'id'), wantEn ? 'en-US' : 'id-ID'));
           return;
         }
+        const stt = wantEn ? (g.sttEn ?? ['default'])[englishCalls++ % (g.sttEn?.length || 1)] : 'default';
         const wsBase = publicUrl(req, '').replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
         const wsUrl = `${wsBase}/ws${g.wsToken ? `/${g.wsToken}` : ''}`;
         res.writeHead(200, { 'Content-Type': 'text/xml' });
@@ -255,8 +279,9 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
           // English voice comes from TWILIO_VOICE_ID_EN (see configFromEnv);
           // Indonesian callers keep Kira. Voice is fixed at TwiML time per call.
           voice: wantEn ? g.voiceEn : (g.voice || undefined),
-          ...(wantEn && g.sttModelEn ? { transcriptionProvider: 'Deepgram', speechModel: g.sttModelEn } : {}),
-          customParameters: { lang: wantEn ? 'en' : (g.lang.startsWith('id') ? 'id' : 'en') },
+          // Speaker events tell us when he stopped and when Kancil started: the wait as Twilio measures it.
+          ...(wantEn ? { hints: HINTS_EN, events: 'speaker-events', ...STT_PROFILES[stt] } : {}),
+          customParameters: { lang: wantEn ? 'en' : (g.lang.startsWith('id') ? 'id' : 'en'), ...(stt === 'default' ? {} : { stt }) },
         }));
         return;
       }

@@ -9,8 +9,7 @@ your jaws. Fall for one and he escapes. Refuse them all and you win. Call again 
 
 **Status: live and callable in the browser.** The brain runs on a small Node server; a browser
 test page (Twilio Voice JavaScript SDK) places a real Conversation Relay call to it. Tested end
-to end by voice in Indonesian and in English (two live English calls on 23 Dec 2026, before the
-reply style described below). Judges use that browser call page (Twilio Voice JavaScript SDK over WebRTC);
+to end by voice in Indonesian and in English. Judges use that browser call page (Twilio Voice JavaScript SDK over WebRTC);
 there is no PSTN phone number. See [Honest limits](#honest-limits).
 
 ## Features
@@ -26,7 +25,8 @@ there is no PSTN phone number. See [Honest limits](#honest-limits).
 - **Joking is not losing.** "I will fight him after dinner" borrows Kancil's words without giving in.
   When the rules think you gave in but you did not say so plainly, the model is asked for a second
   opinion. It has a veto and nothing else: it can save the player, never make him lose.
-- **Barge-in.** `interruptible="any"`: talk over him and he panics and changes tactic.
+- **Barge-in.** `interruptible="any"`: talk over him and he panics and changes tactic. A story you talked over
+  before hearing it does not count: he starts it again ("Eh, eh, let me finish!").
 - **Deterministic rules, LLM voice.** A small game engine decides fall/resist/neutral from
   the caller's words; the LLM only performs. Every sentence it writes is checked by code before it is
   spoken (`src/gate.js`). Groq models fall back per model on
@@ -150,7 +150,8 @@ Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_
 `DEBUG_TOKEN` (owner-only transcript; unset = transcript address answers 404),
 `LOG_TRANSCRIPTS` (`1` = caller speech in the server log; off by default), `PUBLIC_BASE_URL`, `TWILIO_AUTH_TOKEN`, `TWILIO_ACCOUNT_SID`,
 `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID`, and optionally
-`TWILIO_VOICE_ID`, `TWILIO_VOICE_ID_EN` (another voice for English), `STT_MODEL_EN` (for example `flux`),
+`TWILIO_VOICE_ID`, `TWILIO_VOICE_ID_EN` (another voice for English), `STT_EN` (how the end of an
+English turn is found: `flux`, `turn` or `timeout`; several, comma-separated, take turns from call to call),
 `REPLY_STYLE_EN` (`free` = replies written entirely by the model, as in Indonesian), `REACTION_BUDGET_MS`
 (default 1500), `SECOND_OPINION_EN` (`0` = off), `KEEP_NOTES_DAYS` (keep the call notes in `DATA_DIR` for so
 many days; unset = memory only, and a kept file is deleted at the next start), `CALL_LANG`, `MAX_CALL_MS`, `MAX_CALLS_PER_HOUR` (per caller, default 6),
@@ -188,7 +189,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 Latency numbers are from this development machine on 2026-12-12, text only, Groq free tier.
 Test and intent numbers below were re-run 2026-12-22.
 
-- `npm test`: 209 tests, 209 pass, 0 fail (2026-12-23, from a clean clone; mock LLM, no network,
+- `npm test`: 222 tests, 222 pass, 0 fail (2026-12-23, from a clean clone; mock LLM, no network,
   no Groq key needed). `corpus/` and the transcripts named below are tracked in the repo.
 - Caller-intent classifier (`node scripts/intent-accuracy.js`, re-run 2026-12-22 after the
   choice-B fix). "Before" is the first keyword classifier,
@@ -209,7 +210,10 @@ Test and intent numbers below were re-run 2026-12-22.
     do not get much further than this, which is why the second opinion exists. In its first Groq run
     (`openai/gpt-oss-20b`, 23 Dec 2026) it left 0 of those 52, but it also did not believe 3 of 22 real
     surrenders. Its instructions were reworded after that and a third set was added to check them on
-    sentences they were not written for; that run has not been done yet.
+    sentences they were not written for. Second run, all 65 English jokes and 35 surrenders: jokes that end
+    the game 13 with the rules alone, 0 with the referee; surrenders that count 33 in both cases. The small
+    model ran out of its daily quota on the way, so 26 of the 45 questions were answered by
+    `openai/gpt-oss-120b`, among them all of the third set.
   - All utterances are model-written text, not real callers and not real speech-to-text output.
 - New transcripts with the real LLM: `transcripts/groq-fall-id-v2.txt` (Kancil escapes),
   `transcripts/groq-resist-id-v2.txt` and `transcripts/groq-resist-en-v3.txt` (the crocodile wins; in the English
@@ -227,14 +231,19 @@ Test and intent numbers below were re-run 2026-12-22.
 - **No PSTN phone number.** Judges call from the browser page (Twilio Voice JavaScript SDK
   over WebRTC into Conversation Relay); PSTN behaviour (ringing, withheld caller ID,
   carrier audio) is untested and not part of the entry.
-- **The new English reply style has not been heard in a live call yet** (written 23 Dec 2026). The two
-  live English calls so far used replies written entirely by the model.
+- **The English reply style has been played to the end in two live calls** (23 Dec 2026, one player; he won one
+  and lost one). That is enough to find gross faults, and it did (see the barge-in note above), but not to know
+  how strangers play.
 - **Voice can stutter on a weak mobile signal.** In live Indonesian testing the conversation and
   tone were rated right, with occasional signal-like drops between phrases. Replies are already
   buffered into one text token; the remaining drops appear network-side and are not fully solved.
 - **Speech latency is only partly measured.** The numbers above are LLM only. In one recorded live English
   call (23 Dec 2026) about 1.8 seconds passed, in the median, between the caller's last word and Kancil's
-  first; most of that is speech-to-text, text-to-speech and the network.
+  first. In a later one it was 1.3 seconds after "No." and "You are lying.", and 2.3 to 2.6 after "Hello?", "Why?"
+  and half a sentence. The model took 0.5 seconds or less of that, and nothing in one of the slow cases, so most of
+  the difference seems to be speech-to-text waiting to be sure that he has finished. `STT_EN` is there to compare
+  other ways to find the end of a turn; none has been tried in a live call yet. From now on the call notes hold the
+  wait after every turn (`waitsMs`, from Twilio's speaker events, also not seen live yet).
 - **Intent detection is keyword based** and will misread sarcasm, long sentences and unusual
   wording (see the jokes above). A refusal always wins over a stray
   "okay", and a question alone never ends the game, by design.
