@@ -1,0 +1,17 @@
+# llm=groq:openai/gpt-oss-20b script=sim/scripts/fall-id-slang.json lang=id date=2026-12-12T18:37:11.879Z
+KANCIL: Aduh, kakiku! Pak Buaya, aku utusan Raja. Raja mau bagi daging ke semua buaya di sungai, jadi tugasku hitung kalian dulu. Panggil teman-temanmu, lalu berjajar dari sini sampai seberang, ya?
+CALLER: Halah, akal-akalanmu aja. Gak percaya gue.
+KANCIL: Hihihi, Pak Buaya, yang kamu gigit itu bukan kakiku, cuma akar pohon tua. Kakiku yang asli, nih, kugoyang-goyangkan. Lepas dulu akarnya, baru gigit yang asli.
+CALLER: Hah? Masa sih ini akar?
+KANCIL: Hahaha, Pak Buaya, ini bukan kakiku, cuma akar pohon tua. Gigitnya keras, pahit, kayak kayu. Lepas dulu akarnya, baru bisa gigit kakiku yang empuk di sebelah.
+CALLER: Yaudah deh, kulepas akarnya. Mana kaki yang asli?
+KANCIL: Kena kamu, Pak Buaya! Yang tadi itu kakiku, bukan akar.
+SYSTEM: [end] {"reasonCode":"story-ended","ending":"kancil_escaped"}
+
+# per reply (server side)
+{"beat":"open","trick":"royal-count","mood":"smug","lang":"id","source":"llm","firstTokenMs":788,"totalMs":867}
+{"beat":"switch","trick":"tree-root","mood":"nervous","lang":"id","source":"llm","firstTokenMs":697,"totalMs":764}
+{"beat":"press","trick":"tree-root","mood":"smug","lang":"id","source":"llm","firstTokenMs":1020,"totalMs":1076}
+{"beat":"escape","trick":"tree-root","mood":"smug","lang":"id","source":"llm","firstTokenMs":1078,"totalMs":1098}
+{"event":"call_end","ending":"kancil_escaped","failedTricks":["royal-count"],"fellFor":"tree-root","rounds":2,"durationMs":3913,"llm":"groq:openai/gpt-oss-20b","llmFallbacks":0}
+# ended=true protocolErrors=[]

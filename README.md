@@ -10,13 +10,14 @@ and he will not try the tricks that already failed on you.
 **Status: live and callable in the browser.** The brain runs on a small Node server; a browser
 test page (Twilio Voice JavaScript SDK) places a real Conversation Relay call to it. Tested end
 to end by voice in Indonesian, and in English by simulator with the same ID/EN selector on the
-call page. A public phone number for judges is planned for mid/late January 2027 and is not
-connected yet. See [Honest limits](#honest-limits).
+call page. Judges use that browser call page (Twilio Voice JavaScript SDK over WebRTC);
+there is no PSTN phone number. See [Honest limits](#honest-limits).
 
 ## Features
 
 - **Bilingual, per call.** Indonesian (`id-ID`, ElevenLabs voice "Kira") or English
-  (`en-US`, Twilio's default ElevenLabs voice), chosen on the call page before dialing.
+  (`en-US`, a configured ElevenLabs voice, ID `UgBBYS2sOqTuMpoF3BR0-v4-0.35_0.8` in
+  `src/server.js`), chosen on the call page before dialing. English is the page default.
   Speech recognition is Deepgram `nova-3-general` via Conversation Relay.
 - **Two-beat opening.** Kancil first plays the caught scene and waits for the crocodile to
   speak; only then does the first trick begin. No instant sales pitch.
@@ -77,6 +78,9 @@ test page).
 - A call has at most **4 rounds**: 3 ordinary tricks and 1 desperate "last trick", and a **3 minute** time limit.
 - Each caller turn is classified by a small keyword classifier as *fall*, *resist* or *neutral*
   (keypad: `1` = go along, `2` = refuse). A refusal always wins over a stray "okay".
+  Choice B (22 Dec 2026): the player only *falls* by actually going along with or agreeing
+  to the trick. Asking a question is *neutral* — Kancil answers and pitches again, so
+  asking never loses the game. Threatening, refusing or mocking is *resist*.
 - *Neutral* answers make Kancil press the same trick, up to 2 times (the second press pushes harder), then he gives up on it.
 - A silent caller is not an answer: an empty transcript, or about 25 seconds of dead air, makes Kancil check
   the crocodile is still there and repeat his plea, at most twice in a row, without advancing the story.
@@ -121,7 +125,7 @@ node scripts/transcript.js sim/scripts/resist-en.json en    # one scripted call,
 node scripts/measure-groq.js openai/gpt-oss-20b 5 '{"reasoning_effort":"low","max_tokens":400}' en
 ```
 
-Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_LANG` (`en`),
+Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_LANG` (`id`),
 `LLM_MODE=mock`, `GROQ_MODEL`, `GROQ_API_KEY`. The guarded live deployment additionally uses
 `REQUIRE_GUARDS`, `PAGE_TOKEN` (judge page link), `WS_TOKEN` (Twilio relay socket only),
 `DEBUG_TOKEN` (owner-only transcript; unset = transcript address answers 404),
@@ -159,16 +163,26 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 
 ## Measured so far
 
-All numbers are from this development machine on 2026-12-12, text only, Groq free tier.
+Latency numbers are from this development machine on 2026-12-12, text only, Groq free tier.
+Test and intent numbers below were re-run 2026-12-22.
 
-- `npm test`: 112 tests, 112 pass, 0 fail (re-run 2026-12-18; mock LLM, no network).
-- Caller-intent classifier (`node scripts/intent-accuracy.js`, 2026-12-13). "Before" is the first keyword classifier,
+- `npm test`: 152 tests, 152 pass, 0 fail (2026-12-22, from a clean clone; mock LLM, no network,
+  no Groq key needed). `corpus/` and the transcripts named below are tracked in the repo.
+- Caller-intent classifier (`node scripts/intent-accuracy.js`, re-run 2026-12-22 after the
+  choice-B fix). "Before" is the first keyword classifier,
   kept frozen in `corpus/`. Wrong decisions are the misses that would wrongly end or advance the story.
   - Development corpus (written alongside the rules): Indonesian 46/74 → 74/74, English 34/50 → 50/50.
   - Two corpora written by workers who never saw the code, scored once before any fix against them:
     Indonesian 36/60 → 47/60 and 43/60 → 55/60; English 26/40 → 34/40 and 29/40 → 30/40.
     Wrong decisions on those first scorings: Indonesian 31 → 9, English 15 → 4.
-  - After fixing against them too (so no longer independent): Indonesian 117/120, English 77/80, 1 wrong decision in 200.
+  - After fixing against them too (so no longer independent), re-scored 2026-12-22:
+    Indonesian 117/120 (58/60 + 59/60), English 80/80 (40/40 + 40/40).
+  - Choice-B set written before the fix (55 English + 55 Indonesian, all 11 tricks):
+    before English 45/55, Indonesian 45/55; after 55/55 in both languages,
+    0 wrongly-ended games and 0 missed compliance (2026-12-22).
+  - Honest remainder: on a harder external question set the classifier still wrongly
+    ends the game on 8 of 54 utterances (down from 24 of 54 before choice B;
+    external audit, 2026-12-22).
   - All utterances are model-written text, not real callers and not real speech-to-text output.
 - New transcripts with the real LLM: `transcripts/groq-fall-id-v2.txt` (Kancil escapes),
   `transcripts/groq-resist-id-v2.txt` and `transcripts/groq-resist-en-v3.txt` (the crocodile wins; in the English
@@ -183,9 +197,9 @@ All numbers are from this development machine on 2026-12-12, text only, Groq fre
 
 ## Honest limits
 
-- **No public phone number yet.** Live calls so far are browser calls through the guarded test
-  page. A US number for judges is planned for mid/late January 2027; until then PSTN behaviour
-  (ringing, withheld caller ID, carrier audio) is untested.
+- **No PSTN phone number.** Judges call from the browser page (Twilio Voice JavaScript SDK
+  over WebRTC into Conversation Relay); PSTN behaviour (ringing, withheld caller ID,
+  carrier audio) is untested and not part of the entry.
 - **English is simulator-tested, Indonesian is voice-tested.** The ID/EN selector is on the call
   page, but a full live English voice call still needs its own end-to-end check before judging.
 - **Voice can stutter on a weak mobile signal.** In live Indonesian testing the conversation and
@@ -194,7 +208,8 @@ All numbers are from this development machine on 2026-12-12, text only, Groq fre
 - **Speech latency is only partly measured.** The numbers above are LLM only. Speech-to-text,
   text-to-speech and the network add to them, and no end-to-end latency budget has been measured.
 - **Intent detection is keyword based** and will misread sarcasm, long sentences and unusual
-  wording. A refusal always wins over a stray "okay", by design.
+  wording (8 of 54 on the harder external set above). A refusal always wins over a stray
+  "okay", and a question alone never ends the game, by design.
 - **Memory is one JSON file** written synchronously, and on the current host its disk is not
   guaranteed across redeploys. Fine for a demo, not for many simultaneous calls; returning-caller
   memory may reset after a redeploy.

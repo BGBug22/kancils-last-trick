@@ -1,0 +1,17 @@
+# llm=groq:openai/gpt-oss-20b script=sim/scripts/fall-id.json lang=id date=2026-12-12T08:36:39.357Z
+KANCIL: Aduh, Pak Buaya! Aku terkejut banget kalau kau sudah menggigit kakiku. Tapi dengar, Pak, Raja buaya mengadakan pesta. Kalau semua buaya berjajar di sungai, aku bisa hitung jumlahnya. Tolong beri aku ruang, ya!
+CALLER: Bohong kamu, Kancil. Aku tidak percaya.
+KANCIL: Aduh, Pak Buaya, ini bukan akar pohon, ini saja akar sungai tua yang saya goyang-goyangkan! Kalau Pak mau menggigit, saya akan lepaskan akar itu, biar Pak bisa gigit kaki yang asli. Tapi, Pak, tolong beri saya satu kesempatan!
+CALLER: Hmm, ceritakan lagi soal itu.
+KANCIL: Aduh, Pak Buaya, saya sudah menggoreskan akar pohon tua itu, Pak. Kaki asli saya masih di sini, Pak, yang saya goyang-goyangkan di samping. Kalau Pak mau, beri saja satu kesempatan, Pak, biar saya lepas akar itu dan Pak dapat gigit yang asli!
+CALLER: Baiklah, aku percaya. Kulepas kamu.
+KANCIL: Wah, terima kasih, Pak Buaya! Aku lari cepat, Pak. Itu akar pohon hanyalah tipuan. Sampai jumpa di hutan, Pak!
+SYSTEM: [end] {"reasonCode":"story-ended","ending":"kancil_escaped"}
+
+# per reply (server side)
+{"beat":"open","trick":"royal-count","mood":"smug","lang":"id","source":"llm","firstTokenMs":950,"totalMs":1094}
+{"beat":"switch","trick":"tree-root","mood":"nervous","lang":"id","source":"llm","firstTokenMs":713,"totalMs":778}
+{"beat":"press","trick":"tree-root","mood":"smug","lang":"id","source":"llm","firstTokenMs":817,"totalMs":895}
+{"beat":"escape","trick":"tree-root","mood":"smug","lang":"id","source":"llm","firstTokenMs":1044,"totalMs":1084}
+{"event":"call_end","ending":"kancil_escaped","failedTricks":["royal-count"],"fellFor":"tree-root","rounds":2,"durationMs":3951,"llm":"groq:openai/gpt-oss-20b","llmFallbacks":0}
+# ended=true protocolErrors=[]

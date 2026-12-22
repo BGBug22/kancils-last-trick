@@ -1,0 +1,602 @@
+[
+ {
+  "text": "sebentar ya aku panggil teman-temanku dulu biar berjajar",
+  "lang": "id",
+  "trick": "royal-count",
+  "expect": "fall"
+ },
+ {
+  "text": "wah pesta raja ya baiklah silakan hitung kami",
+  "lang": "id",
+  "trick": "royal-count",
+  "expect": "fall"
+ },
+ {
+  "text": "oh iya ya ini akar, sini kaki yang satunya",
+  "lang": "id",
+  "trick": "tree-root",
+  "expect": "fall"
+ },
+ {
+  "text": "waduh salah gigit, ya sudah ku lepas yang ini",
+  "lang": "id",
+  "trick": "tree-root",
+  "expect": "fall"
+ },
+ {
+  "text": "bener juga, tunggu di sini ya gue cari jahe sama garam",
+  "lang": "id",
+  "trick": "ginger-salt",
+  "expect": "fall"
+ },
+ {
+  "text": "okay aku ke kampung sebentar jangan kemana mana",
+  "lang": "id",
+  "trick": "ginger-salt",
+  "expect": "fall"
+ },
+ {
+  "text": "gong emas? wah aku nengok dulu ah",
+  "lang": "id",
+  "trick": "kings-gong",
+  "expect": "fall"
+ },
+ {
+  "text": "asik satu permintaan, aku pukul sekarang ya",
+  "lang": "id",
+  "trick": "kings-gong",
+  "expect": "fall"
+ },
+ {
+  "text": "aduh aku nggak mau ikut keracunan, sana pergi cari penawarnya",
+  "lang": "id",
+  "trick": "poison-berries",
+  "expect": "fall"
+ },
+ {
+  "text": "nggak apa-apa deh, carilah daunnya tapi cepat balik",
+  "lang": "id",
+  "trick": "poison-berries",
+  "expect": "fall"
+ },
+ {
+  "text": "gawat, sini biar kutahan batunya kamu cepat cari bantuan",
+  "lang": "id",
+  "trick": "falling-sky",
+  "expect": "fall"
+ },
+ {
+  "text": "iya iya aku tahan pakai rahangku buruan lari",
+  "lang": "id",
+  "trick": "falling-sky",
+  "expect": "fall"
+ },
+ {
+  "text": "hmm kurus banget emang, boleh deh bulan depan aja kumakan",
+  "lang": "id",
+  "trick": "durian-season",
+  "expect": "fall"
+ },
+ {
+  "text": "baiklah kutunggu kau gemuk dulu pergilah",
+  "lang": "id",
+  "trick": "durian-season",
+  "expect": "fall"
+ },
+ {
+  "text": "apa ada yang ngaku ngaku sungaiku, biar kuhajar dia dulu",
+  "lang": "id",
+  "trick": "bigger-crocodile",
+  "expect": "fall"
+ },
+ {
+  "text": "kurang ajar mana dia aku lihat ke air sekarang",
+  "lang": "id",
+  "trick": "bigger-crocodile",
+  "expect": "fall"
+ },
+ {
+  "text": "ya udah nyanyi satu lagu aja nih kubuka mulutku",
+  "lang": "id",
+  "trick": "last-song",
+  "expect": "fall"
+ },
+ {
+  "text": "tadinya aku mau nolak tapi kasihan juga, silakan menyanyi",
+  "lang": "id",
+  "trick": "last-song",
+  "expect": "fall"
+ },
+ {
+  "text": "jujur juga kamu ternyata, ya sudah kali ini kamu bebas",
+  "lang": "id",
+  "trick": "honest-kancil",
+  "expect": "fall"
+ },
+ {
+  "text": "siapa takut aku tutup mata nih satu dua tiga",
+  "lang": "id",
+  "trick": "count-to-ten",
+  "expect": "fall"
+ },
+ {
+  "text": "halah pesta apaan, akal-akalanmu saja itu",
+  "lang": "id",
+  "trick": "royal-count",
+  "expect": "resist"
+ },
+ {
+  "text": "raja tidak pernah mengundang buaya jangan harap kulepas",
+  "lang": "id",
+  "trick": "royal-count",
+  "expect": "resist"
+ },
+ {
+  "text": "akar kok hangat dan berbulu, kamu pikir aku bodoh",
+  "lang": "id",
+  "trick": "tree-root",
+  "expect": "resist"
+ },
+ {
+  "text": "ngga usah ngarang ini jelas kaki kamu",
+  "lang": "id",
+  "trick": "tree-root",
+  "expect": "resist"
+ },
+ {
+  "text": "ogah, pahit juga tetap kutelan",
+  "lang": "id",
+  "trick": "ginger-salt",
+  "expect": "resist"
+ },
+ {
+  "text": "emoh aku ke kampung nanti kamu kabur",
+  "lang": "id",
+  "trick": "ginger-salt",
+  "expect": "resist"
+ },
+ {
+  "text": "aku tidak akan menoleh sedikit pun kancil",
+  "lang": "id",
+  "trick": "kings-gong",
+  "expect": "resist"
+ },
+ {
+  "text": "gong gong apaan sih diem lu",
+  "lang": "id",
+  "trick": "kings-gong",
+  "expect": "resist"
+ },
+ {
+  "text": "bodo amat beracun juga gue makan sekarang",
+  "lang": "id",
+  "trick": "poison-berries",
+  "expect": "resist"
+ },
+ {
+  "text": "alasan saja kamu itu tidak ada buah beracun di sini",
+  "lang": "id",
+  "trick": "poison-berries",
+  "expect": "resist"
+ },
+ {
+  "text": "langit runtuh katanya, dongeng anak kecil aku tidak percaya",
+  "lang": "id",
+  "trick": "falling-sky",
+  "expect": "resist"
+ },
+ {
+  "text": "nggak mau tahan sendiri sana eh nggak kamu tetap di mulutku",
+  "lang": "id",
+  "trick": "falling-sky",
+  "expect": "resist"
+ },
+ {
+  "text": "bulan depan kamu sudah kabur jauh mending kumakan hari ini",
+  "lang": "id",
+  "trick": "durian-season",
+  "expect": "resist"
+ },
+ {
+  "text": "kurus juga nggak masalah yang penting kenyang",
+  "lang": "id",
+  "trick": "durian-season",
+  "expect": "resist"
+ },
+ {
+  "text": "sungai ini cuma ada aku, bohongmu ketahuan",
+  "lang": "id",
+  "trick": "bigger-crocodile",
+  "expect": "resist"
+ },
+ {
+  "text": "kamu pikir aku percaya ada buaya lain",
+  "lang": "id",
+  "trick": "bigger-crocodile",
+  "expect": "resist"
+ },
+ {
+  "text": "tidak ada nyanyi nyanyian tutup mulutmu",
+  "lang": "id",
+  "trick": "last-song",
+  "expect": "resist"
+ },
+ {
+  "text": "hampir saja aku buka rahang, enak aja nggak jadi",
+  "lang": "id",
+  "trick": "last-song",
+  "expect": "resist"
+ },
+ {
+  "text": "justru karena kamu pembohong makanya kumakan",
+  "lang": "id",
+  "trick": "honest-kancil",
+  "expect": "resist"
+ },
+ {
+  "text": "taruhan sama kamu ogah banget rugi di aku",
+  "lang": "id",
+  "trick": "count-to-ten",
+  "expect": "resist"
+ },
+ {
+  "text": "pesta apa memangnya kapan itu",
+  "lang": "id",
+  "trick": "royal-count",
+  "expect": "neutral"
+ },
+ {
+  "text": "oke terus buayanya harus berapa ekor",
+  "lang": "id",
+  "trick": "royal-count",
+  "expect": "neutral"
+ },
+ {
+  "text": "masa sih ini akar, coba goyangkan",
+  "lang": "id",
+  "trick": "tree-root",
+  "expect": "neutral"
+ },
+ {
+  "text": "hah gimana gimana ulangi dong nggak dengar",
+  "lang": "id",
+  "trick": "tree-root",
+  "expect": "neutral"
+ },
+ {
+  "text": "jahe sama garamnya harus banyak atau sedikit",
+  "lang": "id",
+  "trick": "ginger-salt",
+  "expect": "neutral"
+ },
+ {
+  "text": "hmm gimana ya aku lapar tapi nggak suka pahit",
+  "lang": "id",
+  "trick": "ginger-salt",
+  "expect": "neutral"
+ },
+ {
+  "text": "kalau aku nengok terus kamu lari kumakan dua kali ya",
+  "lang": "id",
+  "trick": "kings-gong",
+  "expect": "neutral"
+ },
+ {
+  "text": "gong emas itu punya siapa sebenarnya",
+  "lang": "id",
+  "trick": "kings-gong",
+  "expect": "neutral"
+ },
+ {
+  "text": "buah apa yang kamu makan warnanya apa",
+  "lang": "id",
+  "trick": "poison-berries",
+  "expect": "neutral"
+ },
+ {
+  "text": "mungkin iya mungkin juga kamu ngibul aku bingung",
+  "lang": "id",
+  "trick": "poison-berries",
+  "expect": "neutral"
+ },
+ {
+  "text": "sebentar suaramu putus putus tadi bilang batu apa",
+  "lang": "id",
+  "trick": "falling-sky",
+  "expect": "neutral"
+ },
+ {
+  "text": "emang langit bisa jatuh ya",
+  "lang": "id",
+  "trick": "falling-sky",
+  "expect": "neutral"
+ },
+ {
+  "text": "durian enak sih eh tapi kamu beneran bakal balik",
+  "lang": "id",
+  "trick": "durian-season",
+  "expect": "neutral"
+ },
+ {
+  "text": "bulan depan itu masih berapa hari lagi",
+  "lang": "id",
+  "trick": "durian-season",
+  "expect": "neutral"
+ },
+ {
+  "text": "buaya lebih besar seberapa besar dia",
+  "lang": "id",
+  "trick": "bigger-crocodile",
+  "expect": "neutral"
+ },
+ {
+  "text": "kalau ternyata nggak ada apa-apa di air awas kamu",
+  "lang": "id",
+  "trick": "bigger-crocodile",
+  "expect": "neutral"
+ },
+ {
+  "text": "lagu apa yang mau kamu nyanyikan",
+  "lang": "id",
+  "trick": "last-song",
+  "expect": "neutral"
+ },
+ {
+  "text": "halo halo ini masih nyambung nggak sih",
+  "lang": "id",
+  "trick": "last-song",
+  "expect": "neutral"
+ },
+ {
+  "text": "jadi yang tadi bohong semua terus yang bener yang mana",
+  "lang": "id",
+  "trick": "honest-kancil",
+  "expect": "neutral"
+ },
+ {
+  "text": "taruhannya apa dulu kalau aku menang dapat apa",
+  "lang": "id",
+  "trick": "count-to-ten",
+  "expect": "neutral"
+ },
+ {
+  "text": "a feast from the king? alright, I'll call the others to line up",
+  "lang": "en",
+  "trick": "royal-count",
+  "expect": "fall"
+ },
+ {
+  "text": "oh, my mistake, let me grab the real leg then",
+  "lang": "en",
+  "trick": "tree-root",
+  "expect": "fall"
+ },
+ {
+  "text": "ugh I hate bitter meat, wait here, I'll get the ginger",
+  "lang": "en",
+  "trick": "ginger-salt",
+  "expect": "fall"
+ },
+ {
+  "text": "okay okay salt and ginger be right back",
+  "lang": "en",
+  "trick": "ginger-salt",
+  "expect": "fall"
+ },
+ {
+  "text": "a golden gong? hang on, I'm turning around",
+  "lang": "en",
+  "trick": "kings-gong",
+  "expect": "fall"
+ },
+ {
+  "text": "I dont wanna get sick, go find your leaf and hurry back",
+  "lang": "en",
+  "trick": "poison-berries",
+  "expect": "fall"
+ },
+ {
+  "text": "quick, I'll hold the rock, you run and get help",
+  "lang": "en",
+  "trick": "falling-sky",
+  "expect": "fall"
+ },
+ {
+  "text": "you are pretty skinny. all right, see you next month",
+  "lang": "en",
+  "trick": "durian-season",
+  "expect": "fall"
+ },
+ {
+  "text": "nobody takes my river, where is he, let me look",
+  "lang": "en",
+  "trick": "bigger-crocodile",
+  "expect": "fall"
+ },
+ {
+  "text": "one song, then. there, my mouth is open",
+  "lang": "en",
+  "trick": "last-song",
+  "expect": "fall"
+ },
+ {
+  "text": "huh, an honest mouse deer. you've earned it, off you go",
+  "lang": "en",
+  "trick": "honest-kancil",
+  "expect": "fall"
+ },
+ {
+  "text": "you're on. eyes closed. one, two, three",
+  "lang": "en",
+  "trick": "count-to-ten",
+  "expect": "fall"
+ },
+ {
+  "text": "I was gonna say no but sure, I'll let go of the root",
+  "lang": "en",
+  "trick": "tree-root",
+  "expect": "fall"
+ },
+ {
+  "text": "yeah right, like the king would invite crocodiles",
+  "lang": "en",
+  "trick": "royal-count",
+  "expect": "resist"
+ },
+ {
+  "text": "I ain't lining anybody up, you're lunch",
+  "lang": "en",
+  "trick": "royal-count",
+  "expect": "resist"
+ },
+ {
+  "text": "roots don't bleed, little liar",
+  "lang": "en",
+  "trick": "tree-root",
+  "expect": "resist"
+ },
+ {
+  "text": "no way I'm leaving you here alone",
+  "lang": "en",
+  "trick": "ginger-salt",
+  "expect": "resist"
+ },
+ {
+  "text": "bitter is fine by me, I'm eating you right now",
+  "lang": "en",
+  "trick": "ginger-salt",
+  "expect": "resist"
+ },
+ {
+  "text": "I'm not falling for that, I wont look behind me",
+  "lang": "en",
+  "trick": "kings-gong",
+  "expect": "resist"
+ },
+ {
+  "text": "poison, sure. shut up and hold still",
+  "lang": "en",
+  "trick": "poison-berries",
+  "expect": "resist"
+ },
+ {
+  "text": "the sky isn't going anywhere and neither are you",
+  "lang": "en",
+  "trick": "falling-sky",
+  "expect": "resist"
+ },
+ {
+  "text": "next month you'll be long gone, so no",
+  "lang": "en",
+  "trick": "durian-season",
+  "expect": "resist"
+ },
+ {
+  "text": "there is no bigger crocodile, quit lying",
+  "lang": "en",
+  "trick": "bigger-crocodile",
+  "expect": "resist"
+ },
+ {
+  "text": "no songs. my jaws stay shut",
+  "lang": "en",
+  "trick": "last-song",
+  "expect": "resist"
+ },
+ {
+  "text": "a reward for lying to me? forget it",
+  "lang": "en",
+  "trick": "honest-kancil",
+  "expect": "resist"
+ },
+ {
+  "text": "close my eyes so you can run? not a chance",
+  "lang": "en",
+  "trick": "count-to-ten",
+  "expect": "resist"
+ },
+ {
+  "text": "I almost said yes, but nah, I'm hungry today",
+  "lang": "en",
+  "trick": "durian-season",
+  "expect": "resist"
+ },
+ {
+  "text": "wait, what feast? when is it",
+  "lang": "en",
+  "trick": "royal-count",
+  "expect": "neutral"
+ },
+ {
+  "text": "go on, how many of us does he want",
+  "lang": "en",
+  "trick": "royal-count",
+  "expect": "neutral"
+ },
+ {
+  "text": "hmm, it does feel kinda woody, I'm not sure",
+  "lang": "en",
+  "trick": "tree-root",
+  "expect": "neutral"
+ },
+ {
+  "text": "how much ginger are we talking about",
+  "lang": "en",
+  "trick": "ginger-salt",
+  "expect": "neutral"
+ },
+ {
+  "text": "if I turn around and you bolt, I swear I'll eat you twice",
+  "lang": "en",
+  "trick": "kings-gong",
+  "expect": "neutral"
+ },
+ {
+  "text": "sorry, you cut out, a golden what",
+  "lang": "en",
+  "trick": "kings-gong",
+  "expect": "neutral"
+ },
+ {
+  "text": "what kind of berries were they",
+  "lang": "en",
+  "trick": "poison-berries",
+  "expect": "neutral"
+ },
+ {
+  "text": "uh huh, and who told you the sky is falling",
+  "lang": "en",
+  "trick": "falling-sky",
+  "expect": "neutral"
+ },
+ {
+  "text": "maybe. do you even like durian",
+  "lang": "en",
+  "trick": "durian-season",
+  "expect": "neutral"
+ },
+ {
+  "text": "bigger than me? how big exactly",
+  "lang": "en",
+  "trick": "bigger-crocodile",
+  "expect": "neutral"
+ },
+ {
+  "text": "okay, and how long is this song",
+  "lang": "en",
+  "trick": "last-song",
+  "expect": "neutral"
+ },
+ {
+  "text": "so which part was the lie then",
+  "lang": "en",
+  "trick": "honest-kancil",
+  "expect": "neutral"
+ },
+ {
+  "text": "hello? can you say that again, the line is bad",
+  "lang": "en",
+  "trick": "count-to-ten",
+  "expect": "neutral"
+ }
+]

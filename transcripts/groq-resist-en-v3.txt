@@ -1,0 +1,24 @@
+# llm=groq:openai/gpt-oss-20b script=sim/scripts/resist-en.json lang=en date=2026-12-13T02:23:21.235Z
+KANCIL: Aduh, my leg! The King sent me, Pak Buaya, to count your feast guests. Call your friends and line up, nose to tail, please.
+CALLER: Nice try, Kancil. I am not falling for that.
+KANCIL: Ha, Pak Buaya, you are chewing an old tree root. My real leg is over here, see? Let go of that stick and try the real one.
+CALLER: Hmm, tell me more about it.
+KANCIL: That is a tree root, Pak Buaya, not my leg. --[cut off]
+CALLER: [interrupts]
+CALLER: Stop. No. You are lying again.
+KANCIL: Eat me raw, Pak Buaya, your stomach will ache. Mouse-deer is bitter without ginger and salt. The village is near, go fetch them and I will wait right here.
+CALLER: No. I will eat you now.
+KANCIL: I give up, Pak Buaya, I have one last wish. Please let me sing my farewell song. Open your jaws for one breath, please.
+CALLER: Never. No more tricks.
+KANCIL: I guess I'm out of tricks, Pak Buaya. You're really sharp, I respect that. Tell the other animals I tried my best.
+SYSTEM: [end] {"reasonCode":"story-ended","ending":"crocodile_wins"}
+
+# per reply (server side)
+{"beat":"open","trick":"royal-count","mood":"smug","lang":"en","source":"llm","firstTokenMs":997,"totalMs":1042}
+{"beat":"switch","trick":"tree-root","mood":"nervous","lang":"en","source":"llm","firstTokenMs":1051,"totalMs":1080}
+{"beat":"switch","trick":"ginger-salt","mood":"panicked","lang":"en","source":"llm","firstTokenMs":1104,"totalMs":1145}
+{"beat":"last_trick","trick":"last-song","mood":"panicked","lang":"en","source":"llm","firstTokenMs":1134,"totalMs":1157}
+{"beat":"concede","trick":"last-song","mood":"panicked","lang":"en","source":"llm","firstTokenMs":559,"totalMs":587}
+{"event":"interrupt","mood":"nervous","willAbandonTrick":false}
+{"event":"call_end","ending":"crocodile_wins","failedTricks":["royal-count","tree-root","ginger-salt","last-song"],"fellFor":null,"rounds":4,"durationMs":5878,"llm":"groq:openai/gpt-oss-20b","llmFallbacks":0}
+# ended=true protocolErrors=[]

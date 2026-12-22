@@ -1,0 +1,24 @@
+# llm=groq:openai/gpt-oss-20b script=sim/scripts/resist-id-slang.json lang=id date=2026-12-12T18:36:37.194Z
+KANCIL: Aduh, Pak Buaya, aku utusan Raja! Raja mau bagi daging buat semua buaya, jadi hitung dulu kalian. Panggil temenmu, lalu berjajar sampai ke seberang, ya?
+CALLER: Ogah. Gak bakal aku lepasin.
+KANCIL: Hihihi, Pak Buaya, yang kamu gigit itu cuma akar pohon tua, kakiku yang asli di sini, lepaskan dulu akarnya, baru gigit yang asli.
+CALLER: Kaki rasa kayu? Maksudnya gimana?
+KANCIL: Coba rasain, Pak Buaya. --[cut off]
+CALLER: [interrupts]
+CALLER: Emoh. Jangan harap kulepas.
+KANCIL: Mau makan aku mentah-mentah, Pak Buaya? Aduh, kasihan perutmu. Daging kancil itu pahit kalau tidak pakai jahe dan garam. Ambil dulu di kampung sana, aku tunggu di sini. Janji.
+CALLER: Nggak mau. Kumakan kamu sekarang juga.
+KANCIL: Ya, Pak Buaya, aku… aku… mau… pasrah. Permintaan terakhirku cuma satu, aku mau menyanyi lagu perpisahan. Buka rahangmu, ya.
+CALLER: Enak aja. Aku nggak akan ketipu lagi.
+KANCIL: Kamu memang lebih cerdik, Pak Buaya. Aku kalah, tapi tetap senang bisa bertarung denganmu. Jangan lupa beri tahu si buaya lain kalau aku juga jago.
+SYSTEM: [end] {"reasonCode":"story-ended","ending":"crocodile_wins"}
+
+# per reply (server side)
+{"beat":"open","trick":"royal-count","mood":"smug","lang":"id","source":"llm","firstTokenMs":1212,"totalMs":1265}
+{"beat":"switch","trick":"tree-root","mood":"nervous","lang":"id","source":"llm","firstTokenMs":783,"totalMs":820}
+{"beat":"switch","trick":"ginger-salt","mood":"panicked","lang":"id","source":"llm","firstTokenMs":816,"totalMs":889}
+{"beat":"last_trick","trick":"last-song","mood":"panicked","lang":"id","source":"llm","firstTokenMs":838,"totalMs":892}
+{"beat":"concede","trick":"last-song","mood":"panicked","lang":"id","source":"llm","firstTokenMs":1091,"totalMs":1139}
+{"event":"interrupt","mood":"nervous","willAbandonTrick":false}
+{"event":"call_end","ending":"crocodile_wins","failedTricks":["royal-count","tree-root","ginger-salt","last-song"],"fellFor":null,"rounds":4,"durationMs":6366,"llm":"groq:openai/gpt-oss-20b","llmFallbacks":0}
+# ended=true protocolErrors=[]
