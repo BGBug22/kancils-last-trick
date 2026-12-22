@@ -60,6 +60,7 @@
       trouble: 'Something went wrong: ',
       callFail: 'Call failed: ',
       cannot: 'Could not connect: ',
+      mic: 'Microphone permission was denied. Allow microphone access for this page in your browser settings, then press Call Kancil again.',
       call: 'Call Kancil', hangup: 'Hang up', retry: 'Try again',
       note: 'Calls are limited to five minutes. English voice.',
     },
@@ -75,6 +76,7 @@
       trouble: 'Ada kendala: ',
       callFail: 'Panggilan gagal: ',
       cannot: 'Tidak bisa menyambung: ',
+      mic: 'Izin mikrofon ditolak. Izinkan akses mikrofon untuk halaman ini di pengaturan peramban, lalu tekan Panggil Kancil lagi.',
       call: 'Panggil Kancil', hangup: 'Putuskan', retry: 'Coba Lagi',
       note: 'Panggilan dibatasi paling lama lima menit. Suara Bahasa Indonesia.',
     },
@@ -179,6 +181,25 @@
       if (device) { try { device.destroy(); } catch (e) { /* already gone */ } }
       const thisDevice = new Twilio.Device(token, { codecPreferences: ['opus', 'pcmu'] });
       device = thisDevice;
+      let thisCall = null;
+      let finished = false;
+      // One cleanup path for every ending (audit Prompt 9A): disconnect,
+      // call error, or device error — with or without a following
+      // disconnect. Guarded by identity + finished flag so a late event
+      // from an old call can never tear down a newer one.
+      const finish = (key, arg = '') => {
+        if (finished || device !== thisDevice) return;
+        finished = true;
+        if (call === thisCall) call = null;
+        device = null;
+        setStatus(key, arg);
+        btnPutus.style.display = 'none';
+        btnPanggil.disabled = false;
+        lockLang(false);
+        try { thisDevice.destroy(); } catch (e) { /* already gone */ }
+      };
+      const isMicDenied = (e) => e && (e.code === 31401 || e.code === 31208
+        || e.name === 'PermissionDeniedError' || e.name === 'NotAllowedError');
       thisDevice.on('error', (e) => {
         if (thisDevice !== device) return; // stale device, not this call
         // A token expiring during a live call does not drop the call;
@@ -187,29 +208,26 @@
           ambilToken().then((t) => thisDevice.updateToken(t)).catch(() => {});
           return;
         }
-        setStatus('trouble', e.message);
+        if (isMicDenied(e)) finish('mic'); else finish('trouble', e.message);
       });
       thisDevice.on('tokenWillExpire', () => {
         ambilToken().then((t) => thisDevice.updateToken(t)).catch(() => {});
       });
-      await device.register();
-      call = await device.connect({ params: { lang: wantEn ? 'en' : 'id' } });
-      call.on('accept', () => {
+      await thisDevice.register();
+      thisCall = await thisDevice.connect({ params: { lang: wantEn ? 'en' : 'id' } });
+      call = thisCall;
+      thisCall.on('accept', () => {
+        if (finished || call !== thisCall) return;
         setStatus('connected');
         btnPutus.style.display = 'inline-block';
       });
-      call.on('disconnect', () => {
-        setStatus('ended');
-        btnPutus.style.display = 'none';
-        btnPanggil.disabled = false;
-        lockLang(false);
-        call = null;
-        if (device === thisDevice) device = null;
-        try { thisDevice.destroy(); } catch (e) { /* already gone */ }
+      thisCall.on('disconnect', () => finish('ended'));
+      thisCall.on('error', (e) => {
+        if (isMicDenied(e)) finish('mic'); else finish('callFail', e.message);
       });
-      call.on('error', (e) => { setStatus('callFail', e.message); lockLang(false); });
     } catch (e) {
       setStatus('cannot', e.message);
+      btnPutus.style.display = 'none';
       btnPanggil.disabled = false;
       lockLang(false);
     }
