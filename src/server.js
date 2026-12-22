@@ -41,8 +41,26 @@ export function makeLLM(env = process.env) {
   return new GroqLLM({ models });
 }
 
+/**
+ * Numeric limit from the environment. Unset = default silently; empty,
+ * non-numeric, negative or non-finite = default with a warning, because
+ * Number('') is 0 (rejects everyone) and Number('abc') is NaN (the limit
+ * would never apply). An explicit "0" is honoured as 0.
+ */
+export function envLimit(env, name, fallback, onWarn = (m) => console.warn(m)) {
+  const raw = env[name];
+  if (raw === undefined) return fallback;
+  const text = String(raw).trim();
+  const value = text === '' ? NaN : Number(text);
+  if (!Number.isFinite(value) || value < 0) {
+    onWarn(`${name}=${JSON.stringify(raw)} is not a valid limit; using default ${fallback}`);
+    return fallback;
+  }
+  return value;
+}
+
 /** Guard + Twilio configuration from the environment. Secrets stay in env only. */
-export function configFromEnv(env = process.env) {
+export function configFromEnv(env = process.env, onWarn) {
   return {
     wsToken: env.WS_TOKEN ?? '',
     authToken: env.TWILIO_AUTH_TOKEN ?? '',
@@ -59,11 +77,11 @@ export function configFromEnv(env = process.env) {
     lang: env.CALL_LANG ?? 'id-ID',
     killSwitch: env.KILL_SWITCH === '1',
     requireGuards: env.REQUIRE_GUARDS === '1',
-    maxCallMs: Number(env.MAX_CALL_MS ?? MAX_CALL_MS),
-    maxPerCallerPerHour: Number(env.MAX_CALLS_PER_HOUR ?? 6),
-    maxGlobalPerHour: Number(env.MAX_GLOBAL_CALLS_PER_HOUR ?? 20),
-    maxConcurrent: Number(env.MAX_CONCURRENT_CALLS ?? 3),
-    maxGlobalPerDay: Number(env.MAX_CALLS_PER_DAY ?? 25),
+    maxCallMs: envLimit(env, 'MAX_CALL_MS', MAX_CALL_MS, onWarn),
+    maxPerCallerPerHour: envLimit(env, 'MAX_CALLS_PER_HOUR', 6, onWarn),
+    maxGlobalPerHour: envLimit(env, 'MAX_GLOBAL_CALLS_PER_HOUR', 20, onWarn),
+    maxConcurrent: envLimit(env, 'MAX_CONCURRENT_CALLS', 3, onWarn),
+    maxGlobalPerDay: envLimit(env, 'MAX_CALLS_PER_DAY', 25, onWarn),
   };
 }
 
@@ -97,7 +115,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
     baseLogger(event, data);
   };
   const sessions = new Set();
-  const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 3, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6, maxGlobalPerHour: g.maxGlobalPerHour ?? 20, maxGlobalPerDay: g.maxGlobalPerDay ?? 25, ...(g.now ? { now: g.now } : {}) });
+  const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 3, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6, maxGlobalPerHour: g.maxGlobalPerHour ?? 20, maxGlobalPerDay: g.maxGlobalPerDay ?? 25, dailyFile: join(dataDir, 'daily-starts.json'), onWarn: (message) => logger('call_limit_warning', { message }), ...(g.now ? { now: g.now } : {}) });
   limiter.setKillSwitch(Boolean(g.killSwitch));
   const testPage = readFileSync(join(ROOT, 'public', 'uji.html'), 'utf8');
   const voiceSdk = readFileSync(join(ROOT, 'node_modules', '@twilio', 'voice-sdk', 'dist', 'twilio.min.js'));

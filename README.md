@@ -128,7 +128,10 @@ Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_
 `TWILIO_VOICE_ID`, `CALL_LANG`, `MAX_CALL_MS`, `MAX_CALLS_PER_HOUR` (per caller, default 6),
 `MAX_GLOBAL_CALLS_PER_HOUR` (all callers together, default 20),
 `MAX_CONCURRENT_CALLS` (default 3), `MAX_CALLS_PER_DAY` (all callers, rolling 24h,
-default 25), `KILL_SWITCH`.
+default 25), `KILL_SWITCH`. An empty, non-numeric or negative limit value falls
+back to its default with a logged warning (an explicit `0` stays 0). The 24h
+call-start history is kept as timestamps only in `DATA_DIR/daily-starts.json`,
+so restarting the server does not reset the daily cap.
 See `.env.example` for names only; never commit real values. The mock and simulator path above
 needs no Twilio or Groq account.
 

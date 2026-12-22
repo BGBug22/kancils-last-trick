@@ -8,6 +8,8 @@
 // digest base64-encoded, compared with the X-Twilio-Signature header.
 // https://www.twilio.com/docs/usage/security#validating-requests
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 const safeEqual = (a, b) => {
   const ba = Buffer.from(String(a ?? ''));
@@ -46,7 +48,7 @@ export function tokenMatches(expected, given) {
  * Max call duration is enforced by the server with a timer (see server.js).
  */
 export class CallLimiter {
-  constructor({ maxConcurrent = 3, maxPerCallerPerHour = 6, maxGlobalPerHour = 20, maxGlobalPerDay = 25, windowMs = 3_600_000, dayWindowMs = 24 * 3_600_000, now = Date.now } = {}) {
+  constructor({ maxConcurrent = 3, maxPerCallerPerHour = 6, maxGlobalPerHour = 20, maxGlobalPerDay = 25, windowMs = 3_600_000, dayWindowMs = 24 * 3_600_000, now = Date.now, dailyFile = null, onWarn = (m) => console.warn(m) } = {}) {
     this.maxConcurrent = maxConcurrent;
     this.maxPerCallerPerHour = maxPerCallerPerHour;
     this.maxGlobalPerHour = maxGlobalPerHour;
@@ -57,8 +59,44 @@ export class CallLimiter {
     this.active = 0;
     this.starts = new Map(); // callerKey -> [timestamps]
     this.globalStarts = []; // [timestamps] across every caller, rolling hour
-    this.dailyStarts = []; // [timestamps] across every caller, rolling 24h
+    // Rolling-24h start timestamps, persisted (timestamps only, never caller
+    // ids) so a restart cannot reset the daily cap and reopen the balance.
+    this.dailyFile = dailyFile;
+    this.onWarn = onWarn;
+    this.dailyStarts = this._loadDaily();
     this.killed = false;
+  }
+
+  _loadDaily() {
+    if (!this.dailyFile) return [];
+    try {
+      if (!existsSync(this.dailyFile)) {
+        this.onWarn(`call-limit history ${this.dailyFile} missing; starting with an empty 24h history`);
+        return [];
+      }
+      const parsed = JSON.parse(readFileSync(this.dailyFile, 'utf8'));
+      const stamps = Array.isArray(parsed) ? parsed : parsed?.starts;
+      if (!Array.isArray(stamps) || stamps.some((s) => typeof s !== 'number' || !Number.isFinite(s))) {
+        throw new Error('unexpected shape');
+      }
+      return this._recent(stamps, this.now(), this.dayWindowMs);
+    } catch (e) {
+      // A corrupt history must never stop the server answering calls.
+      this.onWarn(`call-limit history ${this.dailyFile} unreadable (${e.message}); starting with an empty 24h history`);
+      return [];
+    }
+  }
+
+  _saveDaily() {
+    if (!this.dailyFile) return;
+    try {
+      mkdirSync(dirname(this.dailyFile), { recursive: true });
+      const tmp = `${this.dailyFile}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ version: 1, starts: this.dailyStarts }), { mode: 0o600 });
+      renameSync(tmp, this.dailyFile);
+    } catch (e) {
+      this.onWarn(`call-limit history ${this.dailyFile} could not be saved (${e.message}); daily cap is memory-only until fixed`);
+    }
   }
 
   setKillSwitch(on) { this.killed = Boolean(on); }
@@ -105,6 +143,7 @@ export class CallLimiter {
     recent.push(t);
     this.globalStarts.push(t);
     this.dailyStarts.push(t);
+    this._saveDaily();
     return { ok: true };
   }
 
