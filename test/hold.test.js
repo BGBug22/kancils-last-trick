@@ -12,7 +12,7 @@ function call({ lang = 'en', config = {}, answer } = {}) {
   const llm = { name: 'fake', async *stream(o) { if (answer) { yield* answer(o); return; } yield lang === 'id' ? scriptedLine(o.beat) : 'My knees are very bony.'; } };
   const memory = { get: () => ({ calls: 1, crocWins: 0, kancilEscapes: 0, failedTricks: [], fellFor: [] }), keyFor: () => 'x', recordCall: (_, r) => ended.push(r) };
   const s = new CallSession({ send: (m) => sent.push(m), llm, memory, log: (event, data) => logs.push({ event, ...data }),
-    config: { defaultLang: lang, replyStyle: { en: 'reaction', id: 'free' }, idleNudgeMs: 0, endDelayMsPerChar: 0, cutInHoldMs: 40, holdMaxMs: 120, ...config } });
+    config: Object.fromEntries(Object.entries({ defaultLang: lang, replyStyle: { en: 'reaction', id: 'free' }, idleNudgeMs: 0, endDelayMsPerChar: 0, cutInHoldMs: 40, holdMaxMs: 120, ...config }).filter(([, v]) => v !== undefined)) });
   return {
     s, logs, ended,
     start: () => s.handle({ type: 'setup', from: '+1', customParameters: { lang } }),
@@ -45,6 +45,15 @@ test('live call: "No." and "I\'ll eat you more." are one sentence and get one an
   assert.deepEqual(c.ended[0].failedTricks.length, 1);
   assert.deepEqual(c.holds(), [true]);
   assert.equal(c.logs.filter((l) => l.event === 'partial').length, 1, 'one note per turn, without his words');
+});
+
+test('live call of 13.28 WIB, in real time: the rest came 0.7 seconds after the "No."', async () => {
+  const c = await talking({ config: { cutInHoldMs: undefined, holdMaxMs: undefined } });
+  const first = c.say('No.');
+  await wait(696); await c.speaking('caller', true); await c.partial('I will');
+  await wait(200); await c.speaking('caller', false); await c.say('I will eat you.'); await first; c.s.close();
+  assert.deepEqual(c.beats(), ['open', 'pitch', 'press', 'switch']);
+  assert.deepEqual(c.holds(), [true]);
 });
 
 test('a "No!" that stays a "No!" is answered after a short breath', async () => {

@@ -6,6 +6,7 @@
 // - POST /twiml/lang            menu choice (Digits) -> relay in that language
 // - GET /uji/<PAGE_TOKEN>       judge/browser call page (Voice SDK)
 // - GET /uji/<PAGE_TOKEN>/voice-token  short-lived Voice SDK access token
+// - GET /uji/<PAGE_TOKEN>/score        which stories this browser has heard, how the last call ended
 // - GET /uji/<DEBUG_TOKEN>/transkrip   owner-only debug transcript (404 if unset)
 // - GET /health                 includes a fingerprint of the running code (build.js)
 //
@@ -33,7 +34,8 @@ import { MockLLM } from './llm/mock.js';
 import { GroqLLM } from './llm/groq.js';
 import { validateTwilioSignature, tokenMatches, CallLimiter } from './security.js';
 import { conversationRelayTwiml, languageMenuTwiml, refusalTwiml, refusalMessage } from './twiml.js';
-import { mintVoiceToken } from './voice-token.js';
+import { mintVoiceToken, CALLER_ID_RE } from './voice-token.js';
+import { scoreCard } from './score.js';
 import { CallNotes } from './notes.js';
 import { buildId } from './build.js';
 
@@ -43,22 +45,23 @@ const MAX_CALL_MS = 5 * 60_000;
 /**
  * Ways to decide that an English caller has finished speaking, which is most of what he hears as "slow".
  * Measured on recordings of live calls (23 Dec 2026, one phone in Indonesia), from his last word to Kancil's first:
- *   default   1.3 s after "No." and "You are lying.", 2.3 to 2.6 s after "Hello?", "Why?" and half a sentence
- *   flux      1.8 to 2.0 s after everything, with Twilio's threshold of 0.8
- *   Twilio's own turnDetection: 3.2 to 3.5 s, so it is no longer offered here
- * Flux below asks for less certainty and stops waiting after one second. That setting is not measured yet.
+ *   default (Deepgram nova-3)             1.3 to 2.6 s, 1.9 on average
+ *   flux, Twilio's threshold of 0.8       1.8 to 2.0 s
+ *   flux, threshold 0.5, at most 1 s      1.2 to 1.7 s, 1.45 on average
+ *   Twilio's own turnDetection            3.2 to 3.5 s
+ * The slowest answers in the third row had waited out the whole second, so it is now 0.7 s. Not measured since.
  */
 export const STT_PROFILES = {
   default: {},
-  flux: { transcriptionProvider: 'Deepgram', speechModel: 'flux', eotThreshold: 0.5, speechTimeout: 1000, partialPrompts: true },
+  flux: { transcriptionProvider: 'Deepgram', speechModel: 'flux', eotThreshold: 0.5, speechTimeout: 700, partialPrompts: true },
 };
 
-/** STT_EN=flux picks one; STT_EN=default,flux gives each English call the next one, to compare them. */
+/** Flux unless STT_EN=default says otherwise; STT_EN=default,flux gives each English call the next one, to compare them. */
 export function sttFromEnv(env = process.env, onWarn = (m) => console.warn(m)) {
   const names = String(env.STT_EN ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const known = names.filter((n) => Object.hasOwn(STT_PROFILES, n));
-  if (known.length < names.length) onWarn(`STT_EN has unknown names; using ${known.join(', ') || 'default'}`);
-  return known.length ? known : ['default'];
+  if (known.length < names.length) onWarn(`STT_EN has unknown names; using ${known.join(', ') || 'flux'}`);
+  return known.length ? known : ['flux'];
 }
 
 // What a crocodile is likely to say, and names that no speech recogniser expects.
@@ -287,10 +290,10 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         return;
       }
 
-      const uji = path.match(/^\/uji\/([^/]+)(\/voice-token|\/twilio\.min\.js|\/transkrip)?$/);
+      const uji = path.match(/^\/uji\/([^/]+)(\/voice-token|\/score|\/twilio\.min\.js|\/transkrip)?$/);
       if (uji && req.method === 'GET') {
         // Transcript is DEBUG_TOKEN-only and dead (404) when it is unset;
-        // page, voice-token and the SDK script are PAGE_TOKEN-only. Neither
+        // page, voice-token, score and the SDK script are PAGE_TOKEN-only. Neither
         // accepts WS_TOKEN, and PAGE_TOKEN opens neither socket nor transcript.
         const expected = uji[2] === '/transkrip' ? g.debugToken : g.pageToken;
         const presented = safeDecode(uji[1]);
@@ -319,6 +322,13 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         if (uji[2] === '/twilio.min.js') {
           res.writeHead(200, { 'Content-Type': 'application/javascript', 'Cache-Control': 'public, max-age=86400' });
           res.end(voiceSdk);
+          return;
+        }
+        if (uji[2] === '/score') {
+          // The random id is known only to the browser that made it; anything else gets an empty card.
+          const identity = url.searchParams.get('identity') ?? '';
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify(scoreCard(memory.get(CALLER_ID_RE.test(identity) ? `client:${identity}` : ''))));
           return;
         }
         // Full-hour token: the endpoint already sits behind the secret

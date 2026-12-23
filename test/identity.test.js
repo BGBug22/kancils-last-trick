@@ -124,7 +124,7 @@ async function loadPage({ storage, serverIdentity } = {}) {
     location: { pathname: '/uji/test-token', search: '' },
     document: {
       getElementById: (id) => (els[id] ??= new El(id)),
-      documentElement: { lang: '' }, write() {},
+      documentElement: { lang: '', dataset: {}, style: { setProperty() {} } }, write() {},
     },
     localStorage: storage,
     crypto: {
@@ -132,6 +132,7 @@ async function loadPage({ storage, serverIdentity } = {}) {
     },
     fetch: async (url) => {
       if (url === '/health') return { ok: true, json: async () => ({ ok: true }) };
+      if (!url.includes('/voice-token')) return { ok: true, json: async () => ({}) };
       tokenUrls.push(url);
       const asked = new URLSearchParams(url.split('?')[1] ?? '').get('identity');
       return { ok: true, json: async () => ({ token: 'fake-token', identity: serverIdentity ?? asked }) };

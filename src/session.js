@@ -27,7 +27,8 @@ const DEFAULTS = {
   // A cough can cut Kancil off without a word reaching us. Nobody would speak again; this is when he does.
   cutNudgeMs: 10_000,
   // He cut Kancil off with a word or two: listen this long before answering, he may be in the middle of a sentence.
-  cutInHoldMs: 500,
+  // In a live call (23 Dec 2026, 13.28 WIB) the rest of "No, I will eat you!" was noticed 0.7 seconds after the "No."
+  cutInHoldMs: 800,
   holdMaxMs: 4000,
   bcp47: { en: 'en-US', id: 'id-ID' },
   // How a reply is made, per language. "free": the model writes the whole reply (persona.js).

@@ -19,7 +19,7 @@ async function loadPage(search=''){
   const calls=[]; const devices=[]; const connectParams=[];
   class FakeCall{constructor(){this.handlers={};}on(ev,fn){this.handlers[ev]=fn;}emit(ev,arg){this.handlers[ev]?.(arg);}disconnect(){this.emit('disconnect');}}
   class FakeDevice{constructor(){this.handlers={};this.destroyed=false;devices.push(this);}on(ev,fn){this.handlers[ev]=fn;}emit(ev,arg){this.handlers[ev]?.(arg);}async register(){}async connect(opts){connectParams.push(opts.params.lang);const c=new FakeCall();calls.push(c);return c;}destroy(){this.destroyed=true;}updateToken(){}}
-  const sandbox={console,URLSearchParams,setTimeout,clearTimeout,location:{pathname:'/uji/test-token',search},document:{getElementById:id=>els[id]??=new El(id),documentElement:{lang:''},write(){}},fetch:async url=>url==='/health'?{ok:true,json:async()=>({ok:true})}:{ok:true,json:async()=>({token:'fake'})},localStorage:{getItem:()=>null,setItem:()=>{}},crypto:{getRandomValues:a=>a.fill(7)},Twilio:{Device:FakeDevice}};
+  const sandbox={console,URLSearchParams,setTimeout,clearTimeout,location:{pathname:'/uji/test-token',search},document:{getElementById:id=>els[id]??=new El(id),documentElement:{lang:'',dataset:{},style:{setProperty(){}}},write(){}},fetch:async url=>url==='/health'?{ok:true,json:async()=>({ok:true})}:{ok:true,json:async()=>({token:'fake'})},localStorage:{getItem:()=>null,setItem:()=>{}},crypto:{getRandomValues:a=>a.fill(7)},Twilio:{Device:FakeDevice}};
   vm.createContext(sandbox); vm.runInContext(mainScript,sandbox);
   const flush=async()=>{for(let i=0;i<10;i++)await new Promise(r=>setImmediate(r));};
   await flush(); return {els,calls,devices,connectParams,flush};

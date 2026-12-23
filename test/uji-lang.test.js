@@ -54,7 +54,7 @@ async function loadPage(search = '') {
     location: { pathname: '/uji/test-token', search },
     document: {
       getElementById: (id) => (els[id] ??= new El(id)),
-      documentElement: { lang: '' },
+      documentElement: { lang: '', dataset: {}, style: { setProperty() {} } },
       write() {},
     },
     fetch: async (url) => url === '/health'

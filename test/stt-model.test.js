@@ -12,7 +12,7 @@ test('nothing is sent to Twilio unless it is asked for', () => {
   assert.doesNotMatch(conversationRelayTwiml(base), /transcriptionProvider|speechModel|speechTimeout|eotThreshold|partialPrompts|hints|events/);
   assert.doesNotMatch(conversationRelayTwiml({ ...base, speechModel: 'flux' }), /speechModel/, 'a model never goes without its provider');
   const flux = conversationRelayTwiml({ ...base, ...STT_PROFILES.flux });
-  assert.match(flux, /transcriptionProvider="Deepgram" speechModel="flux" speechTimeout="1000" eotThreshold="0.5" partialPrompts="true"/);
+  assert.match(flux, /transcriptionProvider="Deepgram" speechModel="flux" speechTimeout="700" eotThreshold="0.5" partialPrompts="true"/);
   const { eotThreshold, speechTimeout } = STT_PROFILES.flux; // the ranges in Twilio's docs; outside them the setting is refused
   assert.ok(eotThreshold >= 0.5 && eotThreshold <= 0.9 && speechTimeout >= 600 && speechTimeout <= 5000);
   assert.match(conversationRelayTwiml({ ...base, hints: 'Kancil, "root"' }), /hints="Kancil, &quot;root&quot;"/);
@@ -21,10 +21,11 @@ test('nothing is sent to Twilio unless it is asked for', () => {
 
 test('STT_EN: one name, several names, or nothing usable', () => {
   const warnings = [];
-  assert.deepEqual(sttFromEnv({}), ['default']);
+  assert.deepEqual(sttFromEnv({}), ['flux'], 'the quickest one we measured');
+  assert.deepEqual(sttFromEnv({ STT_EN: 'default' }), ['default']);
   assert.deepEqual(sttFromEnv({ STT_EN: 'flux' }), ['flux']);
   assert.deepEqual(sttFromEnv({ STT_EN: ' default, flux ' }), ['default', 'flux']);
-  assert.deepEqual(sttFromEnv({ STT_EN: 'fluks,constructor' }, (m) => warnings.push(m)), ['default']);
+  assert.deepEqual(sttFromEnv({ STT_EN: 'fluks,constructor' }, (m) => warnings.push(m)), ['flux']);
   assert.equal(warnings.length, 1);
   assert.deepEqual(sttFromEnv({ STT_EN: 'flux,turn' }, (m) => warnings.push(m)), ['flux'], 'yesterday\'s setting still starts');
   assert.deepEqual(configFromEnv({ STT_EN: 'flux' }).sttEn, ['flux']);
