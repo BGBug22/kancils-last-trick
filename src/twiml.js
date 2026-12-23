@@ -16,13 +16,14 @@ const esc = (s) => String(s)
  * @param {string} [o.transcriptionProvider] speech-to-text provider, sent only together with speechModel
  * @param {string} [o.speechModel] speech-to-text model
  * @param {number} [o.speechTimeout] silence in ms after which his turn is over (600 to 5000)
- * @param {boolean} [o.turnDetection] let Twilio judge from the words whether he has finished
+ * @param {number} [o.eotThreshold] with Flux: how sure it must be that he has finished (0.5 to 0.9)
+ * @param {boolean} [o.partialPrompts] with Flux: also send what was heard so far, marked last=false
  * @param {string} [o.hints] comma-separated words the caller is likely to say
  * @param {string} [o.events] extra messages to receive, for example "speaker-events"
  * @param {string} [o.welcomeGreeting]
  * @param {object} [o.customParameters] passed through to the setup message
  */
-export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvider = 'ElevenLabs', transcriptionProvider, speechModel, speechTimeout, turnDetection, hints, events, welcomeGreeting, customParameters = {} }) {
+export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvider = 'ElevenLabs', transcriptionProvider, speechModel, speechTimeout, eotThreshold, partialPrompts, hints, events, welcomeGreeting, customParameters = {} }) {
   if (!wsUrl) throw new TypeError('wsUrl is required');
   const attrs = [
     `url="${esc(wsUrl)}"`,
@@ -33,7 +34,8 @@ export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvid
   if (voice) attrs.push(`ttsProvider="${esc(ttsProvider)}"`, `voice="${esc(voice)}"`);
   if (transcriptionProvider && speechModel) attrs.push(`transcriptionProvider="${esc(transcriptionProvider)}"`, `speechModel="${esc(speechModel)}"`);
   if (speechTimeout) attrs.push(`speechTimeout="${esc(speechTimeout)}"`);
-  if (turnDetection) attrs.push('turnDetection="true"');
+  if (eotThreshold) attrs.push(`eotThreshold="${esc(eotThreshold)}"`);
+  if (partialPrompts) attrs.push('partialPrompts="true"');
   if (hints) attrs.push(`hints="${esc(hints)}"`);
   if (events) attrs.push(`events="${esc(events)}"`);
   if (welcomeGreeting) attrs.push(`welcomeGreeting="${esc(welcomeGreeting)}"`);

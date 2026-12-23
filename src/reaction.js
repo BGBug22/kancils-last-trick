@@ -52,9 +52,10 @@ export function heardAs(text, intent = 'neutral') {
  * A bare "No." or "Hello." gives a model nothing to work with, and the free plan allows only a hundred
  * requests a day per model (Groq docs, 23 Dec 2026). Those get an authored reaction at once, with no wait.
  * So does a bare "Why?": each story has its own answer ready, and it fits better than an improvised one.
+ * And when he talked over a new story, "One moment, please!" is the whole reaction.
  */
 export function needsModel(beat, text, said = new Set()) {
-  if (!REACTS.has(beat.kind)) return false;
+  if (!REACTS.has(beat.kind) || beat.kind === 'retell') return false;
   const s = String(text ?? '').trim();
   if (!s || staged(s)) return false;
   const kind = heardAs(s, beat.intent);
@@ -222,7 +223,6 @@ function situation(beat) {
     case 'pitch': return `These are his first words to you. ${NEW_STORY}`;
     case 'press': return `You are in the middle of telling him this. ${beat.trick.premise}`;
     case 'fluster': return `He cut you off in the middle of a sentence, so sound startled. You are telling him this. ${beat.trick.premise}`;
-    case 'retell': return `He talked over you, so he has not heard your new story yet. Sound startled. ${NEW_STORY}`;
     case 'switch': return `He did not go along with this story. ${beat.failedTrick?.premise ?? ''} You are dropping it now. ${NEW_STORY}`;
     case 'last_trick': return `He did not go along with this story. ${beat.failedTrick?.premise ?? ''} You are dropping it now, and the next one is your very last chance. ${NEW_STORY}`;
     default: return '';

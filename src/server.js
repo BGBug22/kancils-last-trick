@@ -41,18 +41,19 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_CALL_MS = 5 * 60_000;
 
 /**
- * Ways to decide that an English caller has finished speaking. Attribute names and ranges are from Twilio's
- * ConversationRelay docs (read 23 Dec 2026). By default a turn is over when speech-to-text says so. In the live
- * call of that night this cut "No, I will eat you!" in two, and Kancil answered "Why?" a second later than "No."
+ * Ways to decide that an English caller has finished speaking, which is most of what he hears as "slow".
+ * Measured on recordings of live calls (23 Dec 2026, one phone in Indonesia), from his last word to Kancil's first:
+ *   default   1.3 s after "No." and "You are lying.", 2.3 to 2.6 s after "Hello?", "Why?" and half a sentence
+ *   flux      1.8 to 2.0 s after everything, with Twilio's threshold of 0.8
+ *   Twilio's own turnDetection: 3.2 to 3.5 s, so it is no longer offered here
+ * Flux below asks for less certainty and stops waiting after one second. That setting is not measured yet.
  */
 export const STT_PROFILES = {
   default: {},
-  flux: { transcriptionProvider: 'Deepgram', speechModel: 'flux' },  // Deepgram's model for turns
-  turn: { turnDetection: true },                                     // Twilio's model for turns, from the sound
-  timeout: { speechTimeout: 700 },                                   // a fixed wait after his last word
+  flux: { transcriptionProvider: 'Deepgram', speechModel: 'flux', eotThreshold: 0.5, speechTimeout: 1000, partialPrompts: true },
 };
 
-/** STT_EN=flux picks one; STT_EN=flux,turn gives each English call the next one, to compare them. */
+/** STT_EN=flux picks one; STT_EN=default,flux gives each English call the next one, to compare them. */
 export function sttFromEnv(env = process.env, onWarn = (m) => console.warn(m)) {
   const names = String(env.STT_EN ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const known = names.filter((n) => Object.hasOwn(STT_PROFILES, n));
@@ -179,7 +180,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
   const notes = new CallNotes({ dir: dataDir, keepDays: g.keepNotesDays ?? 0, onWarn: (message) => baseLogger('notes_warning', { message }), ...(g.now ? { now: g.now } : {}) });
   const build = buildId();
   const logger = (event, data = {}) => {
-    if (['call_start', 'caller', 'kancil', 'interrupt', 'llm_gate', 'llm_fallback', 'second_opinion', 'call_end', 'twilio_error'].includes(event)) {
+    if (['call_start', 'speaking', 'partial', 'caller', 'hold', 'kancil', 'interrupt', 'llm_gate', 'llm_fallback', 'second_opinion', 'call_end', 'twilio_error'].includes(event)) {
       notes.add(event, data);
     }
     if (!g.logTranscripts && (event === 'caller' || event === 'kancil' || event === 'llm_gate') && 'text' in data) {

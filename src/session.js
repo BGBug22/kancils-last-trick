@@ -26,6 +26,9 @@ const DEFAULTS = {
   idleNudgeMax: 2,
   // A cough can cut Kancil off without a word reaching us. Nobody would speak again; this is when he does.
   cutNudgeMs: 10_000,
+  // He cut Kancil off with a word or two: listen this long before answering, he may be in the middle of a sentence.
+  cutInHoldMs: 500,
+  holdMaxMs: 4000,
   bcp47: { en: 'en-US', id: 'id-ID' },
   // How a reply is made, per language. "free": the model writes the whole reply (persona.js).
   // "reaction": the model writes one short answer, the story line is authored (reaction.js, English only).
@@ -64,9 +67,13 @@ export class CallSession {
     this.turns = [];              // "reaction" style: { he, lead, next, heard } per reply
     this.saidLeads = new Set();   // reactions already spoken in this call
     this.doubt = null;            // { text, ctl } while the referee is thinking
+    this.held = null;             // { text, more, timer, end } while we listen whether he goes on
+    this.justCut = false;         // he has cut Kancil off and nothing was answered since
     this.preparing = null;        // the beat whose reply is not sent yet
     this.lastReply = null;        // { beat, lead, text } as it was sent
     this.callerStoppedAt = null;  // by Twilio's speaker events
+    this.hearsProgress = false;   // Twilio tells us in this call when he starts to speak
+    this.partialNoted = false;
     this.abort = null;
     this.turn = Promise.resolve();
     this.recorded = false;
@@ -109,9 +116,11 @@ export class CallSession {
 
   _onPrompt(msg) {
     if (!this.game) return Promise.resolve();
-    if (msg.last === false) return Promise.resolve(); // partial transcript: wait for the final one
+    if (msg.last === false) { this._onPartial(msg); return Promise.resolve(); } // wait for the final transcript
     this._callerActive();
+    this.partialNoted = false;
     if (!String(msg.voicePrompt).trim()) {
+      if (this.held) return this.held.done;
       if (this.doubt) return this.doubt.done; // he paused; the answer to his last words is on its way
       // An empty transcript is silence, not an answer: nudge, do not advance the story or lock the language.
       const beat = this.game.onSilence();
@@ -129,12 +138,61 @@ export class CallSession {
       this.langLocked = true;
     }
     this.log('caller', { text: msg.voicePrompt });
-    // He went on talking while the referee was still thinking ("I will fight him." "After dinner."): judge it as one.
-    const text = this.doubt ? `${this.doubt.text} ${msg.voicePrompt}` : msg.voicePrompt;
+    // He went on while we were listening ("No." "I will eat you.") or while the referee was still thinking
+    // ("I will fight him." "After dinner."): judge it as one.
+    const before = this.held?.text ?? this.doubt?.text;
+    const text = before ? `${before} ${msg.voicePrompt}` : msg.voicePrompt;
+    this.held?.end(false, true);
     this._dropDoubt('he went on talking');
+    const hold = this.justCut && this.hearsProgress && this.cfg.cutInHoldMs > 0 && String(text).trim().split(/\s+/).length <= 2;
+    this.justCut = false;
+    return hold ? this._hold(text) : this._judge(text);
+  }
+
+  /** Answer him, or first ask the referee whether he meant it. */
+  _judge(text) {
     if (this.cfg.secondOpinion?.[this.lang] && this.game.sceneDone && !this.game.ended
       && isDoubtful(text, localize(this.game.trick, this.lang), this.lang)) return this._askReferee(text);
     return this._answer(text);
+  }
+
+  /**
+   * Live call, 23 Dec 2026, 06.58 WIB: "No, I will eat you!" came as "No." and "I'll eat you more.", and Kancil had
+   * already begun to answer the "No.". Partial transcripts and speaker events tell us whether he goes on.
+   */
+  _hold(text) {
+    const held = { text, more: false, timer: null };
+    const t0 = this.now();
+    held.done = new Promise((resolve) => {
+      held.end = (answer, wentOn = held.more) => {
+        clearTimeout(held.timer);
+        this.held = null;
+        this.log('hold', { ms: this.now() - t0, wentOn });
+        resolve(answer ? this._judge(text) : undefined);
+      };
+    });
+    this.held = held;
+    this._holdFor(this.cfg.cutInHoldMs);
+    return held.done;
+  }
+
+  _holdFor(ms) {
+    clearTimeout(this.held.timer);
+    this.held.timer = setTimeout(() => this.held?.end(true), ms);
+  }
+
+  /** A transcript that is still growing. Its words are not used, only that he is speaking. */
+  _onPartial(msg) {
+    if (!String(msg.voicePrompt).trim()) return;
+    this.hearsProgress = true;
+    if (!this.partialNoted) { this.partialNoted = true; this.log('partial', {}); }
+    this._goesOn();
+  }
+
+  _goesOn() {
+    if (!this.held) return;
+    this.held.more = true;
+    this._holdFor(this.cfg.holdMaxMs);
   }
 
   _answer(text, verdict = {}) {
@@ -170,15 +228,19 @@ export class CallSession {
 
   /**
    * events="speaker-events" (Twilio): { name: 'agentSpeaking' | 'clientSpeaking', value: 'on' | 'off' }. The docs name
-   * the events but show no example; the shape is from public reports. They only feed the clock, never the story.
+   * the events but show no example; the shape held in two live calls. "clientSpeaking off" comes when Twilio is sure
+   * that his turn is over, not at his last word, so `waitsMs` is our part of the wait only.
    */
   _onInfo(msg) {
     const kancil = msg.name === 'agentSpeaking';
     if ((!kancil && msg.name !== 'clientSpeaking') || !['on', 'off'].includes(msg.value)) return;
     const on = msg.value === 'on';
     this.log('speaking', { who: kancil ? 'kancil' : 'caller', on });
-    if (!kancil) this.callerStoppedAt = on ? null : this.now();
-    else if (on && this.callerStoppedAt !== null) {
+    this.hearsProgress = true;
+    if (!kancil) {
+      this.callerStoppedAt = on ? null : this.now();
+      if (on) this._goesOn();
+    } else if (on && this.callerStoppedAt !== null) {
       this.stats.waitsMs.push(this.now() - this.callerStoppedAt);
       this.callerStoppedAt = null;
     }
@@ -187,6 +249,7 @@ export class CallSession {
   _onDtmf(msg) {
     if (!this.game) return Promise.resolve();
     this._callerActive();
+    this.held?.end(false);
     this._dropDoubt('he pressed a key');
     this._noteUnsent();
     const beat = this.game.onDtmf(msg.digit);
@@ -198,6 +261,7 @@ export class CallSession {
   _onInterrupt(msg) {
     if (!this.game) return Promise.resolve();
     this._callerActive();
+    this.justCut = true;
     this.abort?.abort(new Error('caller interrupted'));
     const heard = this._heardOfLastReply(msg.utteranceUntilInterrupt);
     const storyHeard = heard !== null && TELLS_A_TRICK.has(this.lastReply.beat.kind) ? heard : 1;
@@ -432,6 +496,7 @@ export class CallSession {
 
   _sent(beat, lead, text) {
     this.lastReply = { beat, lead, text };
+    this.justCut = false;
     if (this.preparing === beat) this.preparing = null;
   }
 
@@ -460,6 +525,7 @@ export class CallSession {
   /** Call when the WebSocket closes (caller hung up, or the story ended). */
   close() {
     this.abort?.abort(new Error('call closed'));
+    this.held?.end(false);
     this._dropDoubt('call closed');
     clearTimeout(this.timer);
     clearTimeout(this.idleTimer);

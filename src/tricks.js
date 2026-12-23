@@ -182,7 +182,7 @@ const RAW = [
       ask: 'He lets go to look into the water and fight the "bigger crocodile".',
       fallPhrases: ['where is he', 'look in the water', 'look at the water', 'look down', 'i will fight', "i'll fight", 'fight him', 'show me', 'show him', 'who is he', 'chase him', 'teach him', 'deal with him', 'let me at him', 'my river'],
       pitch: 'Do not look now, Mister Crocodile. A bigger crocodile is in the water, and he says I am his. Look down!',
-      because: 'He is as long as two canoes, and very rude.',
+      because: 'He saw me first, he says. And he never shares.',
       press: 'He is laughing at you, Mister Crocodile. Go on, show him who is boss.',
       press2: 'He is coming closer, Mister Crocodile. Will you let him take your dinner?',
       escape: 'That was your own reflection, Mister Crocodile! Fight him well!',

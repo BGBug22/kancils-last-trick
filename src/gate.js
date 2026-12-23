@@ -14,7 +14,7 @@ const TOPIC = {
     'ginger-salt': /\b(?:ginger|salt|spices?|seasoning)\b/i,
     'kings-gong': /\b(?:gong|wish)\b/i,
     'poison-berries': /\b(?:poison\w*|berr(?:y|ies)|antidote|leaf)\b/i,
-    'falling-sky': /\b(?:sky|rock)\b/i,
+    'falling-sky': /\b(?:sky|rock|stone|boulder|ground|slid(?:es|ing)|slipping)\b/i,
     'durian-season': /\b(?:durian|month|fat|fatter)\b/i,
     'bigger-crocodile': /\b(?:bigger|water|boss)\b/i,
     'last-song': /\b(?:sing|singing|song)\b/i,
