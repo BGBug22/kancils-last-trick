@@ -394,13 +394,13 @@
   // Whose turn it is. Twilio knows it best, and the server passes that on one word at a time (src/turns.js): Kancil
   // talks, he is done, you are heard, your words are in, you cut him off. The microphone alone cannot tell: it also
   // hears the room and Kancil's own echo.
-  let feed = null, said = '', saidAt = 0, cutAt = 0, over = false, ahead = null, unsure = 0;
+  let feed = null, said = '', saidAt = 0, cutAt = 0, wordAt = 0, over = false, ahead = null;
   function listenIn() {
-    feed?.close(); feed = null; said = ''; saidAt = cutAt = 0; over = false; ahead = null; unsure = 0; voices.clear();
+    feed?.close(); feed = null; said = ''; saidAt = cutAt = wordAt = 0; over = false; ahead = null; voices.clear();
     try {
       feed = new EventSource(base + '/turns?identity=' + encodeURIComponent(callerId));
       feed.onmessage = ({ data }) => {
-        if (['cut', 'hear', 'think'].includes(data)) unsure = 0; // Twilio has heard him too
+        if (['cut', 'hear', 'think'].includes(data)) wordAt = Date.now(); // Twilio has heard him too
         if (data === 'cut') cutAt = Date.now(); else if (data === 'end') { over = true; ahead = fetchScore(); } else { said = data; saidAt = Date.now(); }
       };
     } catch (e) { /* without it the page still shows who can be heard */ }
@@ -415,10 +415,10 @@
   }
 
   /**
-   * How much of a voice is in the microphone: 0 for silence, 0.5 when somebody speaks up, 1 for loud. The SDK reports a
-   * loudness too, but one reading of it covers less than a thousandth of a second and all pitches alike, so a breath is
-   * as loud to it as a word. Between 90 and 500 Hz the two are 20 dB apart (one phone, 23 Dec 2026: words -28 dB, breath
-   * and a message tone -47 and less, the empty room -61).
+   * How much of a voice is in the microphone, 0 for silence, 1 for shouting. The SDK reports a loudness too, but one
+   * reading of it covers less than a thousandth of a second and all pitches alike, so a breath is as loud to it as a
+   * word. Between 90 and 500 Hz a voice stands out. In a live call (23 Dec 2026, 22.47 WIB) the caller's words read 0.74
+   * to 0.80. The room read up to 0.66, but only while Kancil paused: the browser turns the microphone up in a silence.
    */
   let meter = null;
   function voiceMeter(stream) {
@@ -440,42 +440,51 @@
 
   // The SDK reports the loudness of both voices every 50 ms (input = caller, output = Kancil, 0 to 1).
   function watchTurns(thisCall) {
-    let kancilAt = 0, beganAt = 0, youAt = 0, floor = 1, loud = 0, shownAt = 0, toldAt = 0;
-    let settled = 0, overAt = 0, volume = 1, level = 0;
+    let kancilAt = 0, beganAt = 0, youAt = 0, loud = 0, shownAt = 0, toldAt = 0, level = 0, volume = 1;
+    let bar = 0.72, above = 0, settled = 0, overFrom = 0, overAt = 0, overMs = 0, top = 0; // the caller over Kancil
     meter = voiceMeter(thisCall.getLocalStream?.());
+    const setVolume = (v) => { volume = v; for (const el of voices) el.volume = v; };
     thisCall.on('volume', (input, output) => {
       if (call !== thisCall) return;
       const t = Date.now();
       // Without a meter the SDK's number has to do. It jumps between loud and nothing when both talk, so smooth it more.
       const voice = meter?.read() ?? null;
       level += voice === null ? (Math.min(1, input * 1.92) - level) * 0.35 : (voice - level) * 0.7;
+      loud = level > (voice === null ? 0.5 : 0.72) ? loud + 1 : 0;
+      above = voice !== null && level > bar ? above + 1 : 0;
       // A scrap of sound right after a barge-in is left over from what he was saying. A new start is announced first.
       const fresh = t - cutAt > 600 || (said === 'talk' && saidAt > cutAt);
       if (output > 0.04) {
-        if (t - kancilAt > 400 && fresh) beganAt = t;
-        // His echo slips through whenever he starts again after a pause. A voice that was there before is not his.
-        if (t - kancilAt > 140 && loud < 2) settled = t + 450;
-        if (t - kancilAt > 800) overAt = 0;
+        const pause = t - kancilAt;
+        if (pause > 400 && fresh) beganAt = t;
+        // His echo slips through whenever he starts again. A voice that was there before is not his, unless he is so quick
+        // with his answer that it is the caller's last word.
+        if (pause > 140 && (loud < 2 || pause > 800)) settled = t + 450;
         kancilAt = t;
       }
       // He pauses between sentences, so silence alone does not mean that he is done.
       const kancil = t - kancilAt < ({ talk: 1500, done: 300 }[said] ?? 800) || (said === 'talk' && t - saidAt < 1500);
-      if (!kancil) floor = Math.min(level, floor + 0.003);     // the noise of the room: falls at once, rises slowly
-      loud = level > Math.max(0.5, (floor < 1 ? floor : 0) + 0.23) ? loud + 1 : 0;
       if (loud > 2 && !kancil) youAt = t;
       if (!kancilAt && !youAt) return;                         // the line is open, nobody has said anything yet
       const since = (at) => (at > beganAt ? t - at : Infinity); // what came before Kancil's present words is over
-      const cut = since(cutAt) < 1200;
+
       // The caller talks over him. Twilio stops Kancil once it has understood a word: 1 to 3 seconds later in live calls
-      // (23 Dec 2026). This page hears it at once, so he lowers his voice at once. If Twilio never hears anybody, it was
-      // no caller but a noise or an echo; after three such mistakes in a row the page leaves his voice alone.
-      const hushed = t - overAt < 1200;                        // long enough for the breath in "No, ... I will eat you!"
-      if (loud > 2 && t - kancilAt < 250 && (hushed || (t > settled && unsure < 3))) { if (!hushed) unsure += 1; overAt = t; }
-      const want = kancil && t - overAt < 1200 ? 0.2 : 1;
-      if (volume !== want) {
-        volume = want < 1 ? Math.max(want, volume - 0.4) : kancil ? Math.min(want, volume + 0.1) : want;
-        for (const el of voices) el.volume = volume;
+      // (23 Dec 2026). This page hears it at once, so he lowers his voice at once. If it lasts as long as a short "No!", he
+      // all but stops, long enough for the breath before "I will eat you!" and for Twilio.
+      const hush = () => t - overAt < (overMs < 250 ? 1200 : 2500);
+      if (said === 'talk' && saidAt > overAt) overAt = 0;      // he has begun to say something else
+      if (said && above > 2 && t - kancilAt < 250 && (hush() || t > settled)) {
+        if (!hush()) { overFrom = t; overMs = top = 0; }
+        overAt = t; overMs += 50; top = Math.max(top, level);
       }
+      // If Twilio finds no word in it, it was no caller but a noise: from now on it takes something louder to hush him.
+      if (overFrom && wordAt >= overFrom) overFrom = 0;
+      if (overFrom && t - overFrom > 4000) { bar = Math.max(bar, top) + 0.08; overFrom = 0; overAt = 1; }
+      const want = !kancil || !hush() ? 1 : overMs < 250 ? 0.3 : 0.1;
+      if (want < volume) setVolume(Math.max(want, volume - 0.4));
+      else if (want > volume) setVolume(kancil && overAt ? Math.min(want, volume + 0.1) : want);
+      const cut = since(cutAt) < 1200 || (kancil && volume < 0.2);
+
       // "No, ... I will eat you!" After a barge-in the server waits a moment for the rest. This page hears that rest at
       // once, speech-to-text reports it up to 1.7 seconds later, so tell the server.
       if ((overAt === t || (loud > 1 && since(cutAt) < 4000)) && t - toldAt > 300) {
