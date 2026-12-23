@@ -30,15 +30,25 @@ export const kancilLines = (r) => r.transcript.filter((e) => e.who === 'kancil')
  * the SDK reports about both voices (input: a number, or a function of the reading's number), `server(word)` what our server passes on from Twilio (src/turns.js), `voice` the
  * audio element that the SDK plays Kancil through.
  */
-export async function page({ scores = [], search = '', feed = true, deaf = false } = {}) {
+export async function page({ scores = [], search = '', feed = true, deaf = false, ears = false } = {}) {
   const els = {}; const props = {}; let now = 1_000_000; let line = null; let asked = 0; const feeds = []; const told = [];
   class El { constructor() { this.textContent = ''; this.innerHTML = ''; this.style = {}; this.listeners = {}; } addEventListener(e, f) { (this.listeners[e] ??= []).push(f); } click() { if (!this.disabled) { this.onclick?.(); this.listeners.click?.forEach((f) => f()); } } }
   const $ = (id) => (els[id] ??= new El());
   const root = { lang: '', dataset: {}, style: { setProperty: (k, v) => { props[k] = Number(v); } } };
-  class Device { on() {} async register() {} destroy() {} updateToken() {} async connect() { const h = {}; line = { on: (e, f) => { h[e] = f; }, emit: (e, ...a) => h[e]?.(...a), disconnect: () => h.disconnect() }; return line; } }
+  class Device { on() {} async register() {} destroy() {} updateToken() {} async connect() { const h = {}; line = { on: (e, f) => { h[e] = f; }, emit: (e, ...a) => h[e]?.(...a), disconnect: () => h.disconnect(), getLocalStream: () => 'his microphone' }; return line; } }
+  // The browser's own ears, if the test wants them: `sound(hz)` is what the microphone picks up at that pitch, in dB.
+  class AudioContext {
+    constructor() { this.sampleRate = 48000; this.state = 'running'; p.ctx = this; }
+
+    createAnalyser() { return { frequencyBinCount: 1024, getFloatFrequencyData: (a) => { for (let i = 0; i < a.length; i += 1) a[i] = p.sound(i * 48000 / 2048); } }; }
+
+    createMediaStreamSource(stream) { p.listensTo = stream; return { connect() {} }; }
+
+    close() { this.state = 'closed'; }
+  }
   class HTMLMediaElement { constructor(srcObject) { this.srcObject = srcObject; this.volume = 1; } play() { this.playing = true; } }
   const p = {};
-  const sandbox = { console, URLSearchParams, HTMLMediaElement, clearTimeout, setTimeout: (f) => setImmediate(f), Date: { now: () => now }, location: { pathname: '/uji/kunci', search },
+  const sandbox = { ...(ears && { AudioContext }), console, URLSearchParams, HTMLMediaElement, clearTimeout, setTimeout: (f) => setImmediate(f), Date: { now: () => now }, location: { pathname: '/uji/kunci', search },
     document: { getElementById: $, documentElement: root, write() {} }, localStorage: { getItem: () => 'juri_0123456789abcdef', setItem() {} }, crypto: { getRandomValues: (a) => a.fill(7) }, Twilio: { Device },
     ...(feed ? { EventSource: class { constructor(url) { this.url = url; this.open = true; feeds.push(this); } close() { this.open = false; } } } : {}),
     fetch: async (url, o) => {

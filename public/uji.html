@@ -414,28 +414,54 @@
     media.play = function () { if (this.srcObject) voices.add(this); return play.call(this); };
   }
 
+  /**
+   * How much of a voice is in the microphone: 0 for silence, 0.5 when somebody speaks up, 1 for loud. The SDK reports a
+   * loudness too, but one reading of it covers less than a thousandth of a second and all pitches alike, so a breath is
+   * as loud to it as a word. Between 90 and 500 Hz the two are 20 dB apart (one phone, 23 Dec 2026: words -28 dB, breath
+   * and a message tone -47 and less, the empty room -61).
+   */
+  let meter = null;
+  function voiceMeter(stream) {
+    try {
+      const ctx = new AudioContext(); const ear = ctx.createAnalyser(); ear.fftSize = 2048; ear.smoothingTimeConstant = 0;
+      ctx.createMediaStreamSource(stream).connect(ear);
+      const bins = new Float32Array(ear.frequencyBinCount); const hz = ctx.sampleRate / ear.fftSize;
+      return {
+        read() {
+          if (ctx.state !== 'running') return null;
+          ear.getFloatFrequencyData(bins);
+          let power = 0; for (let i = Math.round(90 / hz); i < 500 / hz; i += 1) power += 10 ** (bins[i] / 10);
+          return Math.max(0, Math.min(1, (10 * Math.log10(power) + 60) / 40));
+        },
+        close() { ctx.close(); },
+      };
+    } catch (e) { return null; }
+  }
+
   // The SDK reports the loudness of both voices every 50 ms (input = caller, output = Kancil, 0 to 1).
   function watchTurns(thisCall) {
     let kancilAt = 0, beganAt = 0, youAt = 0, floor = 1, loud = 0, shownAt = 0, toldAt = 0;
     let settled = 0, overAt = 0, volume = 1, level = 0;
+    meter = voiceMeter(thisCall.getLocalStream?.());
     thisCall.on('volume', (input, output) => {
       if (call !== thisCall) return;
       const t = Date.now();
-      // One reading covers less than a thousandth of a second. When both talk, it jumps between loud and nothing.
-      level += (input - level) * 0.35;
+      // Without a meter the SDK's number has to do. It jumps between loud and nothing when both talk, so smooth it more.
+      const voice = meter?.read() ?? null;
+      level += voice === null ? (Math.min(1, input * 1.92) - level) * 0.35 : (voice - level) * 0.7;
       // A scrap of sound right after a barge-in is left over from what he was saying. A new start is announced first.
       const fresh = t - cutAt > 600 || (said === 'talk' && saidAt > cutAt);
       if (output > 0.04) {
         if (t - kancilAt > 400 && fresh) beganAt = t;
-        if (t - kancilAt > 140) settled = t + 450;             // his echo slips through whenever he starts again after a pause
+        // His echo slips through whenever he starts again after a pause. A voice that was there before is not his.
+        if (t - kancilAt > 140 && loud < 2) settled = t + 450;
         if (t - kancilAt > 800) overAt = 0;
         kancilAt = t;
       }
       // He pauses between sentences, so silence alone does not mean that he is done.
       const kancil = t - kancilAt < ({ talk: 1500, done: 300 }[said] ?? 800) || (said === 'talk' && t - saidAt < 1500);
-      if (!kancil) floor = Math.min(level, floor + 0.0015);    // the noise of the room: falls at once, rises slowly
-      // Live call of 23 Dec 2026: his voice 0.28 to 0.49, what was left of Kancil's echo 0.21 to 0.23.
-      loud = level > Math.max(0.26, (floor < 1 ? floor : 0) + 0.12) ? loud + 1 : 0;
+      if (!kancil) floor = Math.min(level, floor + 0.003);     // the noise of the room: falls at once, rises slowly
+      loud = level > Math.max(0.5, (floor < 1 ? floor : 0) + 0.23) ? loud + 1 : 0;
       if (loud > 2 && !kancil) youAt = t;
       if (!kancilAt && !youAt) return;                         // the line is open, nobody has said anything yet
       const since = (at) => (at > beganAt ? t - at : Infinity); // what came before Kancil's present words is over
@@ -444,7 +470,7 @@
       // (23 Dec 2026). This page hears it at once, so he lowers his voice at once. If Twilio never hears anybody, it was
       // no caller but a noise or an echo; after three such mistakes in a row the page leaves his voice alone.
       const hushed = t - overAt < 1200;                        // long enough for the breath in "No, ... I will eat you!"
-      if (loud > 1 && t - kancilAt < 250 && (hushed || (t > settled && unsure < 3))) { if (!hushed) unsure += 1; overAt = t; }
+      if (loud > 2 && t - kancilAt < 250 && (hushed || (t > settled && unsure < 3))) { if (!hushed) unsure += 1; overAt = t; }
       const want = kancil && t - overAt < 1200 ? 0.2 : 1;
       if (volume !== want) {
         volume = want < 1 ? Math.max(want, volume - 0.4) : kancil ? Math.min(want, volume + 0.1) : want;
@@ -456,9 +482,9 @@
         toldAt = t;
         fetch(base + '/speaking?identity=' + encodeURIComponent(callerId), { method: 'POST' }).catch(() => {});
       }
-      root.style.setProperty('--r', Math.min(1, level).toFixed(2));
+      root.style.setProperty('--r', (level / 2).toFixed(2));
       root.style.setProperty('--m', Math.min(1, output * 2.6 * volume).toFixed(2));
-      root.style.setProperty('--c', overAt === t || (loud > 2 && (cut || !kancil)) ? Math.min(1, level * 1.8).toFixed(2) : '0');
+      root.style.setProperty('--c', overAt === t || (loud > 2 && (cut || !kancil)) ? level.toFixed(2) : '0');
       const next = cut ? 'cut' : kancil ? 'talk'
         : said === 'think' && saidAt > youAt && since(saidAt) < 6000 ? 'think'
           : since(youAt) < 1500 || (said === 'hear' && since(saidAt) < 5000) ? 'hear' : over ? 'talk' : 'turn';
@@ -505,7 +531,7 @@
         finished = true;
         if (call === thisCall) call = null;
         device = null;
-        feed?.close(); feed = null; weak.clear();
+        feed?.close(); feed = null; meter?.close(); meter = null; weak.clear();
         setStatus(key, arg); markLang();
         btnPutus.style.display = 'none';
         btnPanggil.disabled = false;

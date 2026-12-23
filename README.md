@@ -204,7 +204,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 Latency numbers are from this development machine on 2026-12-12, text only, Groq free tier.
 Test and intent numbers below were re-run 2026-12-22.
 
-- `npm test`: 261 tests, 261 pass, 0 fail (2026-12-23, from a clean clone; mock LLM, no network,
+- `npm test`: 262 tests, 262 pass, 0 fail (2026-12-23, from a clean clone; mock LLM, no network,
   no Groq key needed). `corpus/` and the transcripts named below are tracked in the repo.
 - Caller-intent classifier (`node scripts/intent-accuracy.js`, re-run 2026-12-22 after the
   choice-B fix). "Before" is the first keyword classifier,
@@ -246,7 +246,7 @@ Test and intent numbers below were re-run 2026-12-22.
 - **No PSTN phone number.** Judges call from the browser page (Twilio Voice JavaScript SDK
   over WebRTC into Conversation Relay); PSTN behaviour (ringing, withheld caller ID,
   carrier audio) is untested and not part of the entry.
-- **The English reply style has been heard in nine longer live calls** (23 Dec 2026, one player; he won four, lost three
+- **The English reply style has been heard in ten longer live calls** (23 Dec 2026, one player; he won five, lost three
   and hung up twice). That is enough to find gross faults, and it did (see the barge-in note above), but not to know
   how strangers play.
 - **His voice drops out on a weak connection.** In a call over weak Wi-Fi with another app busy on the same line
@@ -271,16 +271,17 @@ Test and intent numbers below were re-run 2026-12-22.
   decision that he has finished. One call per row, so small differences mean nothing. A second call with the setting in
   use gave 1.2 to 1.6 seconds for four ordinary answers, 2.0 for one (something knocked right after the caller spoke) and
   1.5 after a barge-in; a third gave 1.1 to 1.4 for five ordinary answers and 1.5 to 1.6 after the two times he was
-  talked over. That makes 1.34 seconds on average over 19 answers.
+  talked over. That makes 1.34 seconds on average over 19 answers. A later call over good Wi-Fi gave 0.5 to 1.0 for five
+  ordinary answers.
 - **Twilio needs a word before it stops him.** He stopped talking 0.8 to 2 seconds after the caller started to cut in,
-  and once only after 3.1 seconds: a short "No" over his voice had not been enough. The call page can hear the
-  caller sooner, so it turns Kancil down until Twilio stops him. The first time that happened live it came 1.8 seconds
-  after the "No", only 0.3 before Twilio: one reading of the microphone covers less than a thousandth of a second, and
-  the page had waited for four loud ones in a row. It now smooths them, and ignores the half second in which his echo
-  slips through after each breath. Replayed with the microphone levels of two live calls, the three interruptions are
-  noticed after 0.3 to 0.5 seconds (the faintest one not every time) and nothing else is. The new rule has not been heard
-  in a live call yet. A noise can turn him down too, for about a second; after three such mistakes in a row the page
-  leaves his voice alone. Safari on iPhones does not let a page change the volume, so there he stays loud.
+  but three times only after about 3: a short "No" over his voice had not been enough. The call page can hear the
+  caller sooner, so it turns Kancil down until Twilio stops him. Two live calls showed that the SDK's loudness number is
+  no good for that: one reading covers less than a thousandth of a second and all pitches alike. It noticed "No" too late
+  or not at all, and took a breath and a friend's ringing phone for the caller. The page now measures how much voice there
+  is between 90 and 500 Hz. Fed with the caller's own words from those recordings, a real browser noticed them after 0.2
+  to 0.3 seconds and ignored the breath and the phone. That has not been heard in a live call yet. If something else
+  still sounds like a voice, Kancil is quieter for about a second; after three such mistakes in a row the page leaves his
+  voice alone. Safari on iPhones does not let a page change the volume, so there he stays loud.
 - **The rest of a sentence after a barge-in comes late.** In four calls out of four Kancil had begun to answer the "No."
   when "I will eat you!" arrived. Mostly it was too early to be heard; once 0.2 seconds of his voice slipped out. The call page now reports that
   the caller is still talking. In the next live call he answered once, after the whole sentence, and nothing slipped out.
