@@ -1,6 +1,7 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import vm from 'node:vm';
 import { startServer } from '../src/server.js';
 import { MockLLM } from '../src/llm/mock.js';
 
@@ -23,3 +24,31 @@ export async function mockServer({ llm = new MockLLM({ chunkDelayMs: 2 }), dataD
 }
 
 export const kancilLines = (r) => r.transcript.filter((e) => e.who === 'kancil').map((e) => e.text.replace(/^\[[a-z]+\] /, ''));
+
+/**
+ * The call page's own script against a pretend document, clock, line and server. `hear(ms, input, output)` is what
+ * the SDK reports about both voices, `server(word)` what our server passes on from Twilio (src/turns.js).
+ */
+export async function page({ scores = [], search = '', feed = true } = {}) {
+  const els = {}; const props = {}; let now = 1_000_000; let line = null; let asked = 0; const feeds = [];
+  class El { constructor() { this.textContent = ''; this.innerHTML = ''; this.style = {}; this.listeners = {}; } addEventListener(e, f) { (this.listeners[e] ??= []).push(f); } click() { if (!this.disabled) { this.onclick?.(); this.listeners.click?.forEach((f) => f()); } } }
+  const $ = (id) => (els[id] ??= new El());
+  const root = { lang: '', dataset: {}, style: { setProperty: (k, v) => { props[k] = Number(v); } } };
+  class Device { on() {} async register() {} destroy() {} updateToken() {} async connect() { const h = {}; line = { on: (e, f) => { h[e] = f; }, emit: (e, ...a) => h[e]?.(...a), disconnect: () => h.disconnect() }; return line; } }
+  const sandbox = { console, URLSearchParams, clearTimeout, setTimeout: (f) => setImmediate(f), Date: { now: () => now }, location: { pathname: '/uji/kunci', search },
+    document: { getElementById: $, documentElement: root, write() {} }, localStorage: { getItem: () => 'juri_0123456789abcdef', setItem() {} }, crypto: { getRandomValues: (a) => a.fill(7) }, Twilio: { Device },
+    ...(feed ? { EventSource: class { constructor(url) { this.url = url; this.open = true; feeds.push(this); } close() { this.open = false; } } } : {}),
+    fetch: async (url) => {
+      if (!url.includes('/score')) return { ok: true, json: async () => ({ token: 't' }) };
+      const card = scores[Math.min(asked++, scores.length - 1)];
+      if (!card) throw new Error('no connection');
+      return { ok: true, json: async () => card };
+    } };
+  const html = readFileSync(join(import.meta.dirname, '..', 'public', 'uji.html'), 'utf8');
+  vm.runInNewContext([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1], sandbox);
+  const flush = async () => { for (let i = 0; i < 30; i += 1) await new Promise((r) => { setImmediate(r); }); };
+  await flush();
+  const hear = (ms, input, output) => { for (let i = 0; i < ms / 50; i += 1) { now += 50; line.emit('volume', input, output); } return root.dataset.s; };
+  const server = (...words) => { for (const data of words) feeds.at(-1).onmessage({ data }); };
+  return { $, props, root, flush, hear, server, feeds, line: () => line, call: async () => { $('panggil').click(); await flush(); line.emit('accept'); } };
+}

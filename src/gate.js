@@ -58,7 +58,7 @@ const ABOUT_LAST_TIME = {
 };
 
 export const TELLS_A_TRICK = new Set(['pitch', 'switch', 'last_trick', 'retell']);
-const STORY_GOES_ON = new Set(['open', 'pitch', 'press', 'nudge', 'fluster', 'switch', 'last_trick', 'retell']);
+const STORY_GOES_ON = new Set(['open', 'pitch', 'press', 'nudge', 'pardon', 'fluster', 'switch', 'last_trick', 'retell']);
 
 const plain = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
 const count = (s) => plain(s).split(' ').filter(Boolean).length;

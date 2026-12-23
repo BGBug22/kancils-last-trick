@@ -24,8 +24,8 @@
   #intro { max-width: 34em; margin: 0 auto; }
 
   #scene { display: block; width: 100%; height: min(77vw, 46vh, 470px); min-height: 250px; background: var(--sky); }
-  main { padding: 0 18px 40px; background: linear-gradient(var(--river), var(--deep) 460px); }
-  #status { min-height: 1.3em; margin: 2px auto 14px; max-width: 24em; font-size: clamp(22px, 5.6vw, 30px); line-height: 1.25; color: #fff; }
+  main { padding: 2px 18px 40px; background: linear-gradient(var(--river), var(--deep) 460px); }
+  #status { min-height: 1.3em; margin: 0 auto 14px; max-width: 24em; font-size: clamp(22px, 5.6vw, 30px); line-height: 1.25; color: #fff; }
   .besar { min-height: 64px; padding: 0 38px 4px; border-radius: 99px; font-size: 25px; }
   .besar:active { transform: translateY(5px); box-shadow: none; }
   #panggil { background: var(--mango); color: var(--ink); box-shadow: 0 6px 0 #c98208; }
@@ -380,22 +380,39 @@
     else if (ending) setStatus({ crocodile_wins: 'won', time_up: 'timeup' }[ending] ?? 'hung');
   }
 
-  // Whose turn it is, from the loudness the SDK reports every 50 ms (input = caller, output = Kancil, 0 to 1).
+  // Whose turn it is. Twilio knows it best, and the server passes that on one word at a time (src/turns.js): Kancil
+  // talks, he is done, you are heard, your words are in, you cut him off. The microphone alone cannot tell: it also
+  // hears the room and Kancil's own echo.
+  let feed = null, said = '', saidAt = 0, cutAt = 0;
+  function listenIn() {
+    feed?.close(); feed = null; said = ''; saidAt = cutAt = 0;
+    try {
+      feed = new EventSource(base + '/turns?identity=' + encodeURIComponent(callerId));
+      feed.onmessage = ({ data }) => { if (data === 'cut') cutAt = Date.now(); else { said = data; saidAt = Date.now(); } };
+    } catch (e) { /* without it the page still shows who can be heard */ }
+  }
+
+  // The SDK reports the loudness of both voices every 50 ms (input = caller, output = Kancil, 0 to 1).
   function watchTurns(thisCall) {
-    let kancilAt = 0, youAt = 0, answered = true, floor = 1, loud = 0, shownAt = 0;
+    let kancilAt = 0, beganAt = 0, youAt = 0, floor = 1, loud = 0, shownAt = 0;
     thisCall.on('volume', (input, output) => {
       if (call !== thisCall) return;
       const t = Date.now();
-      if (output > 0.04) kancilAt = t;
-      floor = Math.min(input, floor + 0.0008);                 // the noise of the room: falls at once, rises slowly
-      loud = input > Math.max(0.12, floor + 0.1) ? loud + 1 : 0;
-      if (loud > 3) { youAt = t; answered = false; }
+      if (output > 0.04) { if (t - kancilAt > 400) beganAt = t; kancilAt = t; }
+      // He pauses between sentences, so silence alone does not mean that he is done.
+      const kancil = t - kancilAt < ({ talk: 1500, done: 300 }[said] ?? 800) || (said === 'talk' && t - saidAt < 1500);
+      if (!kancil) floor = Math.min(input, floor + 0.0015);    // the noise of the room: falls at once, rises slowly
+      // Live call of 23 Dec 2026: his voice 0.28 to 0.49, what was left of Kancil's echo 0.21 to 0.23.
+      loud = input > Math.max(0.26, floor + 0.12) ? loud + 1 : 0;
+      if (loud > 3 && !kancil) youAt = t;
       if (!kancilAt && !youAt) return;                         // the line is open, nobody has said anything yet
-      const kancil = t - kancilAt < 500, you = t - youAt < 400;
-      if (kancil && !you) answered = true;
+      const since = (at) => (at > beganAt ? t - at : Infinity); // what came before Kancil's present words is over
+      const cut = since(cutAt) < 1200;
       root.style.setProperty('--m', Math.min(1, output * 2.6).toFixed(2));
-      root.style.setProperty('--c', loud > 3 ? Math.min(1, input * 1.8).toFixed(2) : '0');
-      const next = you ? (kancil ? 'cut' : 'hear') : kancil ? 'talk' : (!answered && t - youAt < 6000) ? 'think' : 'turn';
+      root.style.setProperty('--c', loud > 3 && (cut || !kancil) ? Math.min(1, input * 1.8).toFixed(2) : '0');
+      const next = cut ? 'cut' : kancil ? 'talk'
+        : said === 'think' && saidAt > youAt && since(saidAt) < 6000 ? 'think'
+          : since(youAt) < 1500 || (said === 'hear' && since(saidAt) < 5000) ? 'hear' : 'turn';
       if (next !== statusKey && t - shownAt > 250) { shownAt = t; setStatus(next); }
     });
   }
@@ -421,6 +438,7 @@
     try {
       setStatus('connecting');
       const token = await ambilToken();
+      listenIn();
       // Destroy any Device left over from an earlier call: its token
       // expiring later would otherwise fire an AccessTokenExpired error
       // that overwrites this call's status mid-conversation.
@@ -438,6 +456,7 @@
         finished = true;
         if (call === thisCall) call = null;
         device = null;
+        feed?.close(); feed = null;
         setStatus(key, arg);
         btnPutus.style.display = 'none';
         btnPanggil.disabled = false;
@@ -475,6 +494,7 @@
         if (isMicDenied(e)) finish('mic'); else finish('callFail', e.message);
       });
     } catch (e) {
+      feed?.close(); feed = null;
       setStatus('cannot', e.message);
       btnPutus.style.display = 'none';
       btnPanggil.disabled = false;

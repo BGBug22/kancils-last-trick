@@ -56,6 +56,15 @@ test('live call of 13.28 WIB, in real time: the rest came 0.7 seconds after the 
   assert.deepEqual(c.holds(), [true]);
 });
 
+test('live call of 14.22 WIB, in real time: this time it came after 0.96 seconds', async () => {
+  const c = await talking({ config: { cutInHoldMs: undefined, holdMaxMs: undefined } });
+  const first = c.say('No.');
+  await wait(957); await c.speaking('caller', true); await c.partial('I');
+  await wait(300); await c.speaking('caller', false); await c.say('I will eat you.'); await first; c.s.close();
+  assert.deepEqual(c.beats(), ['open', 'pitch', 'press', 'switch']);
+  assert.deepEqual(c.holds(), [true]);
+});
+
 test('a "No!" that stays a "No!" is answered after a short breath', async () => {
   const c = await talking();
   const t0 = performance.now(); await c.say('No!'); const ms = performance.now() - t0; c.s.close();

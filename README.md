@@ -26,8 +26,10 @@ there is no PSTN phone number. See [Honest limits](#honest-limits).
   When the rules think you gave in but you did not say so plainly, the model is asked for a second
   opinion. It has a veto and nothing else: it can save the player, never make him lose.
 - **Barge-in.** `interruptible="any"`: talk over him and he panics and changes tactic. If you cut in with a word
-  or two, he listens for a moment (0.8 seconds) whether more is coming, so "No, ... I will eat you!" gets one answer
+  or two, he listens for a second whether more is coming, so "No, ... I will eat you!" gets one answer
   and not two. A story you talked over before hearing it does not count: he starts it again ("Eh, eh, let me finish!").
+- **Lost words are part of the joke.** If Twilio reports that you spoke but no words arrive, Kancil does not wait in
+  silence: "Pardon? You are talking with your mouth full, Mister Crocodile. Say that again?" The story waits too.
 - **Deterministic rules, LLM voice.** A small game engine decides fall/resist/neutral from
   the caller's words; the LLM only performs. Every sentence it writes is checked by code before it is
   spoken (`src/gate.js`). Groq models fall back per model on
@@ -35,9 +37,10 @@ there is no PSTN phone number. See [Honest limits](#honest-limits).
   lines keep the call alive if every model fails.
 - **Memory.** Returning callers are remembered by hashed identity. He opens with the story you fell
   for, the song you never let him sing, or the call you hung up on, and does not repeat failed tricks.
-- **You see whose turn it is.** The call page draws the scene and follows the loudness of both voices: Kancil's
-  mouth moves while he talks, he pricks up his ears while you talk, he is startled when you cut him off, and he
-  visibly thinks until his answer comes. After the call it shows who won and which of his eleven stories you have
+- **You see whose turn it is.** The call page draws the scene and follows the call. Twilio's speaker events, partial
+  transcripts and interruptions travel through our server to the page, one word per change (`src/turns.js`): Kancil
+  talks, your turn, he pricks up his ears while you talk, he thinks, he is startled when you cut him off. The loudness
+  of both voices moves the two mouths. After the call the page shows who won and which of his eleven stories you have
   heard. The ones you have not heard stay a question mark.
 - **Guarded call page.** The browser call page sits behind a secret path token, TwiML
   requests are signature-checked, and calls are capped (3 concurrent, 5 minutes,
@@ -61,6 +64,7 @@ flowchart LR
   E --> H[Caller memory<br/>hashed identity]
   D -->|one buffered text token| B
   B -->|ElevenLabs TTS| A
+  D -.->|whose turn it is<br/>server-sent events| A
 ```
 
 An English reply is `[one improvised answer] + [authored story line]`. The answer has a budget of 1.5
@@ -83,7 +87,7 @@ synthesized voice drop words mid-reply in live testing.
 | Improvised answer + authored story | `src/reaction.js` | English reply style: what the model may write, and what it may not. |
 | Gate | `src/gate.js` | Drops sentences that are cut off, give the trick away, name the wrong winner, echo the caller or leave the role. |
 | Second opinion | `src/referee.js` | One yes-or-no question before a player loses over a joke. Veto only. |
-| Call page | `public/uji.html`, `src/score.js` | One file: drawings, texts in two languages, the call itself. Works without the score. |
+| Call page | `public/uji.html`, `src/score.js`, `src/turns.js` | One file: drawings, texts in two languages, the call itself. Works without the score and without the turn feed. |
 | Call notes | `src/notes.js` | What was heard and answered, for the owner only. In memory unless `KEEP_NOTES_DAYS` is set. |
 | Build fingerprint | `src/build.js` | `GET /health` shows which code is running; compare it with `npm run build-id`. |
 | Speech clean-up | `src/speech.js` | Strips markdown, emoji and stage directions, splits the stream into sentences. |
@@ -107,6 +111,7 @@ the SIL Open Font License.
 - *Neutral* answers make Kancil press the same trick, up to 2 times (the second press pushes harder), then he gives up on it.
 - A silent caller is not an answer: an empty transcript, or about 25 seconds of dead air, makes Kancil check
   the crocodile is still there and repeat his plea, at most twice in a row, without advancing the story.
+  Words that got lost on the line do not count either: he asks for them again, at most three times in a call.
 - Kancil has a **confidence** score that sets his mood: `smug`, `nervous` or `panicked`.
   Interrupting him (barge-in) costs him 25 points. Interrupt the same trick twice and he drops it.
 - Endings: `kancil_escaped`, `crocodile_wins`, `time_up` (plus `hung_up` in memory).
@@ -239,7 +244,7 @@ Test and intent numbers below were re-run 2026-12-22.
 - **No PSTN phone number.** Judges call from the browser page (Twilio Voice JavaScript SDK
   over WebRTC into Conversation Relay); PSTN behaviour (ringing, withheld caller ID,
   carrier audio) is untested and not part of the entry.
-- **The English reply style has been heard in five longer live calls** (23 Dec 2026, one player; he won two, lost one
+- **The English reply style has been heard in six longer live calls** (23 Dec 2026, one player; he won three, lost one
   and hung up twice). That is enough to find gross faults, and it did (see the barge-in note above), but not to know
   how strangers play.
 - **Voice can stutter on a weak mobile signal.** In live Indonesian testing the conversation and
@@ -253,16 +258,22 @@ Test and intent numbers below were re-run 2026-12-22.
   | Twilio's default (Deepgram nova-3) | 1.3 | 2.3 / 2.5 | 2.6 |
   | Deepgram Flux, threshold 0.8 | 1.8 | not recorded / 2.0 | 1.9 |
   | Deepgram Flux, threshold 0.5, at most one second of silence | 1.7 | 1.3 / 1.7 | 1.4 |
+  | Deepgram Flux, threshold 0.5, at most 0.7 seconds of silence (in use) | not said | 1.0 / 1.2 | 1.7 |
   | Twilio Turn Detection, default settings | 3.2 | 3.3 / 3.3 | 3.5 |
 
-  Over all answers of a call the default averaged 1.9 seconds (six answers) and the third row 1.45 (seven answers).
-  Our own part, from the moment Twilio hands over the turn to the first sound, took 0.2 to 0.5 seconds (median 0.25,
-  sixteen answers, `waitsMs` in the call notes). The rest is the network and the decision that he has finished. One
-  call per row, so small differences mean nothing. We use the third row, but with at most 0.7 seconds of silence,
-  because its slowest answers had waited out the full second; that last change has not been measured. He stops talking
-  1.8 to 2 seconds after the caller starts to cut in, which is when speech-to-text reports the first word.
-- **The turn display on the call page is a guess from loudness.** Its thresholds come from the SDK's scale and pretend
-  calls, not from live ones yet. It only changes the picture and the caption, never the call.
+  Over all answers of a call the default averaged 1.9 seconds (six answers), one second of silence 1.45 (seven answers)
+  and the setting in use 1.23 (six answers). Our own part, from the moment Twilio hands over the turn to the first
+  sound, took 0.2 to 0.5 seconds (median 0.25, 23 answers, `waitsMs` in the call notes). The rest is the network and the
+  decision that he has finished. One call per row, so small differences mean nothing. In the last call he stopped
+  talking 0.8 seconds after the caller started to cut in; in the calls before that it was 1.8 to 2.
+- **The turn display on the call page used to be a guess from loudness**, and in its first live call it was wrong:
+  the phone's own echo made it claim "You cut him off" ten times too often, and it never showed "Your turn". Now it
+  goes by what Twilio reports. That has been checked with pretend calls that use the levels of that recording, not in
+  a live call yet. Indonesian calls have no speaker events, so there a long pause can still look like the end of his
+  turn. It only changes the picture and the caption, never the call.
+- **Words can get lost when both talk at once.** In a live call a "No." spoken over Kancil's last word never reached us,
+  although Twilio reported that the caller had spoken, and three seconds of silence followed. Now Kancil asks again
+  after 0.6 seconds. That line has not been heard in a live call yet.
 - **Intent detection is keyword based** and will misread sarcasm, long sentences and unusual
   wording (see the jokes above). A refusal always wins over a stray
   "okay", and a question alone never ends the game, by design.

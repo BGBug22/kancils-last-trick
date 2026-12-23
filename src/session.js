@@ -27,9 +27,12 @@ const DEFAULTS = {
   // A cough can cut Kancil off without a word reaching us. Nobody would speak again; this is when he does.
   cutNudgeMs: 10_000,
   // He cut Kancil off with a word or two: listen this long before answering, he may be in the middle of a sentence.
-  // In a live call (23 Dec 2026, 13.28 WIB) the rest of "No, I will eat you!" was noticed 0.7 seconds after the "No."
-  cutInHoldMs: 800,
+  // In two live calls (23 Dec 2026) the rest of "No, I will eat you!" was noticed 0.70 and 0.96 seconds after the "No."
+  cutInHoldMs: 1000,
   holdMaxMs: 4000,
+  // Twilio says that he spoke, but his words never come: ask him to say it again, a few times at most.
+  lostWordsMs: 600,
+  lostWordsMax: 3,
   bcp47: { en: 'en-US', id: 'id-ID' },
   // How a reply is made, per language. "free": the model writes the whole reply (persona.js).
   // "reaction": the model writes one short answer, the story line is authored (reaction.js, English only).
@@ -75,6 +78,9 @@ export class CallSession {
     this.callerStoppedAt = null;  // by Twilio's speaker events
     this.hearsProgress = false;   // Twilio tells us in this call when he starts to speak
     this.partialNoted = false;
+    this.kancilBusy = false;      // a reply is on its way or being spoken
+    this.lostTimer = null;
+    this.lostWords = 0;
     this.abort = null;
     this.turn = Promise.resolve();
     this.recorded = false;
@@ -117,6 +123,7 @@ export class CallSession {
 
   _onPrompt(msg) {
     if (!this.game) return Promise.resolve();
+    clearTimeout(this.lostTimer);
     if (msg.last === false) { this._onPartial(msg); return Promise.resolve(); } // wait for the final transcript
     this._callerActive();
     this.partialNoted = false;
@@ -238,17 +245,38 @@ export class CallSession {
     const on = msg.value === 'on';
     this.log('speaking', { who: kancil ? 'kancil' : 'caller', on });
     this.hearsProgress = true;
+    if (kancil) this.kancilBusy = on;
     if (!kancil) {
       this.callerStoppedAt = on ? null : this.now();
       if (on) this._goesOn();
+      clearTimeout(this.lostTimer);
+      if (!on && this.cfg.lostWordsMs) { this.lostTimer = setTimeout(() => this._wordsLost(), this.cfg.lostWordsMs); this.lostTimer.unref?.(); }
     } else if (on && this.callerStoppedAt !== null) {
       this.stats.waitsMs.push(this.now() - this.callerStoppedAt);
       this.callerStoppedAt = null;
     }
   }
 
+  /**
+   * Live call, 23 Dec 2026, 14.23 WIB: he said "No." over Kancil's last word. Twilio reported that he spoke, no words
+   * followed, and both of them waited for three seconds. In the sixteen other turns of three calls the words came
+   * within 3 ms of "clientSpeaking off".
+   */
+  _wordsLost() {
+    this.partialNoted = false;
+    if (this.held) { this.held.end(true); return; } // he had already said something: answer that
+    const replying = this.preparing && !this.abort?.signal.aborted;
+    if (!this.game || this.doubt || replying || this.kancilBusy || this.lostWords >= this.cfg.lostWordsMax) return;
+    const beat = this.game.onLostWords();
+    if (!beat) return;
+    this.lostWords += 1;
+    this.log('lost_words', { count: this.lostWords });
+    this._enqueue(beat, this.lang === 'id' ? '(Pak Buaya bilang sesuatu, tapi tidak terdengar jelas.)' : '(Mister Crocodile says something, but the words get lost.)');
+  }
+
   _onDtmf(msg) {
     if (!this.game) return Promise.resolve();
+    clearTimeout(this.lostTimer);
     this._callerActive();
     this.held?.end(false);
     this._dropDoubt('he pressed a key');
@@ -262,11 +290,14 @@ export class CallSession {
   _onInterrupt(msg) {
     if (!this.game) return Promise.resolve();
     this._callerActive();
-    this.justCut = true;
+    this.kancilBusy = false;
+    // "Pardon? You are talking with..." "No!" is an answer that came early, not a barge-in.
+    const asked = this.lastReply?.beat.kind === 'pardon';
+    this.justCut = !asked;
     this.abort?.abort(new Error('caller interrupted'));
     const heard = this._heardOfLastReply(msg.utteranceUntilInterrupt);
     const storyHeard = heard !== null && TELLS_A_TRICK.has(this.lastReply.beat.kind) ? heard : 1;
-    const status = this.game.onInterrupt(msg.utteranceUntilInterrupt ?? '', { storyHeard });
+    const status = asked ? { mood: this.game.mood } : this.game.onInterrupt(msg.utteranceUntilInterrupt ?? '', { storyHeard });
     // The caller only heard part of the last reply: remember what was actually heard.
     const lastAssistant = this.history.findLast?.((h) => h.role === 'assistant');
     if (lastAssistant && typeof msg.utteranceUntilInterrupt === 'string') {
@@ -497,6 +528,7 @@ export class CallSession {
 
   _sent(beat, lead, text) {
     this.lastReply = { beat, lead, text };
+    this.kancilBusy = true;
     this.justCut = false;
     if (this.preparing === beat) this.preparing = null;
   }
@@ -520,7 +552,7 @@ export class CallSession {
     this.recorded = true;
     const result = this.game.result();
     this.memory.recordCall(this.from, result);
-    this.log('call_end', { ...result, llm: this.llm.name, llmFallbacks: this.stats.llmFallbacks, gateDrops: this.stats.gateDrops, waitsMs: this.stats.waitsMs });
+    this.log('call_end', { ...result, llm: this.llm.name, llmFallbacks: this.stats.llmFallbacks, gateDrops: this.stats.gateDrops, waitsMs: [...this.stats.waitsMs] });
   }
 
   /** Call when the WebSocket closes (caller hung up, or the story ended). */
@@ -530,6 +562,7 @@ export class CallSession {
     this._dropDoubt('call closed');
     clearTimeout(this.timer);
     clearTimeout(this.idleTimer);
+    clearTimeout(this.lostTimer);
     this._record();
   }
 }

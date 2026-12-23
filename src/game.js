@@ -49,6 +49,7 @@ export class Game {
     this.unheard = null;        // 'all' | 'part': the story on the table was cut off before he could hear it
     this.retold = false;        // it was already told a second time
     this.retells = 0;
+    this.pardons = 0;           // how often he had to ask what the caller said
     this.ending = null;
     this.failedThisCall = [];   // [{id, reason}]
     this.usedThisCall = [];
@@ -184,6 +185,13 @@ export class Game {
     if (this.timeLeftMs() <= 0) { this._end('time_up'); return this._beat('time_up', { intent: null }); }
     this.confidence = clamp(this.confidence - 5, 0, 100);
     return this._beat('nudge', { intent: null, silent: true, scene: !this.sceneDone });
+  }
+
+  /** He spoke, but his words got lost on the line. The story stands still; Kancil asks him to say it again. */
+  onLostWords() {
+    if (this.phase !== 'playing' || this.timeLeftMs() <= 0) return null;
+    this.pardons += 1;
+    return this._beat('pardon', { intent: null, times: this.pardons });
   }
 
   /** Fire when the clock runs out even though nobody spoke. */

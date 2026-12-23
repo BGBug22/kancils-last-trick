@@ -109,6 +109,8 @@ export function directorNote(beat) {
         return join(['Dia baru saja bicara pertama kali. Jawab dulu kata-katanya dengan singkat dan nyambung, satu kalimat. Baru sesudah itu mulai siasat pertamamu pelan-pelan, satu permintaan saja, jangan menumpuk permintaan.', trick, sample(t?.pitch), mood]);
       case 'nudge':
         return join(['Dia diam saja. Sapa dia dengan agak cemas, pastikan dia masih mendengarkan, lalu ulangi yang kamu mau dalam satu kalimat pendek.', trick, sample(pressLine(beat)), mood]);
+      case 'pardon':
+        return join(['Dia bilang sesuatu, tapi kamu tidak bisa menangkap kata-katanya. Minta dia mengulang dalam satu kalimat pendek. Jangan lanjutkan ceritanya dulu.', sample(turnOf(LINES.id.pardon, (beat.times ?? 1) - 1)), mood]);
       case 'press':
         return join(['Dia belum setuju dan belum menolak. Kalau dia bertanya, jawab dulu dengan singkat. Lalu desak lagi dengan siasat yang sama dari sisi lain, dan tutup dengan pertanyaan pendek.', trick, sample(pressLine(beat)), mood]);
       case 'fluster':
@@ -146,6 +148,8 @@ export function directorNote(beat) {
       return join(['He has just spoken for the first time. Answer his words briefly and directly first, one sentence. Only then start your story gently, one ask only, never stack requests.', trick, sample(t?.pitch), mood]);
     case 'nudge':
       return join(['He has gone quiet. Check he is still there, a little worried, then repeat what you want in one short sentence.', trick, sample(pressLine(beat)), mood]);
+    case 'pardon':
+      return join(['He said something, but you could not make out the words. Ask him to say it again, in one short sentence. Do not go on with the story yet.', sample(turnOf(LINES.en.pardon, (beat.times ?? 1) - 1)), mood]);
     case 'press':
       return join(['He has not agreed and has not refused. If he asked something, answer it briefly first. Then push the same story from a new angle, and end with a short question.', trick, sample(pressLine(beat)), mood]);
     case 'fluster':
@@ -216,6 +220,7 @@ export const LINES = {
     ],
     timeUp: 'Wah, the tide is coming in, Mister Crocodile! No dinner for you, no escape for me. Call me again and we finish this.',
     nudge: ['Mister Crocodile? Are you still there?', 'Hello? Did the river swallow you?', 'Mister Crocodile, say something, please.'],
+    pardon: ['Pardon? You are talking with your mouth full, Mister Crocodile. Say that again?', 'What was that? The river is so loud today. Once more, please!', 'My ears are big, but I did not catch that. Say it again?'],
     bye: 'Goodbye, Mister Crocodile.',
   },
   id: {
@@ -257,6 +262,7 @@ export const LINES = {
     concede: 'Aduh, aku menyerah. Kamu menang, Pak Buaya, dan akalku sudah habis. Kamu buaya paling cerdik di sungai ini. Tolong bilang ke hewan lain aku juga cerdik, ya.',
     timeUp: 'Wah, air pasang datang, Pak Buaya! Kamu tidak jadi makan, aku tidak jadi kabur. Telepon aku lagi, ya, nanti kita lanjutkan.',
     nudge: ['Pak Buaya? Kamu masih di sana?', 'Halo? Kamu ditelan sungai, ya?', 'Pak Buaya, bilang sesuatu dong.'],
+    pardon: ['Hah? Jangan bicara dengan mulut penuh, Pak Buaya. Tadi bilang apa?', 'Apa, apa? Sungainya berisik sekali. Coba bilang sekali lagi!', 'Telingaku lebar, tapi yang tadi tidak kedengaran. Bilang apa?'],
     bye: 'Sampai jumpa, Pak Buaya.',
   },
 };
@@ -319,6 +325,7 @@ function rawScriptedLine(beat) {
   switch (beat.kind) {
     case 'open': return openLine(beat);
     case 'nudge': return beat.scene ? `${variant(L.nudge, beat)} ${L.scene}` : `${variant(L.nudge, beat)} ${pressLine(beat)}`;
+    case 'pardon': return turnOf(L.pardon, (beat.times ?? 1) - 1);
     case 'pitch': return t.pitch;
     case 'press': return pressLine(beat);
     case 'fluster': return `${variant(L.fluster, beat)} ${pressLine(beat)}`;

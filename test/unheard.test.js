@@ -149,7 +149,9 @@ test('speaker events: the wait after each turn is measured, and nothing else cha
   await event('agentSpeaking', 'off', 9000); await event('agentSpeaking', 'on', 100); // he said nothing in between
   await event('constructor', 'on'); await event('clientSpeaking', 'maybe'); await event('tokensPlayed', 'Hello');
   c.s.close();
+  // His last line starts after the end was noted. The note must not change with it: the copy on disk does not either.
+  await event('clientSpeaking', 'off'); await event('agentSpeaking', 'on', 200);
   assert.deepEqual(c.logs.find((l) => l.event === 'call_end').waitsMs, [1300]);
-  assert.equal(c.logs.filter((l) => l.event === 'speaking').length, 9);
+  assert.equal(c.logs.filter((l) => l.event === 'speaking').length, 11);
   assert.deepEqual(c.beats(), ['open', 'pitch']);
 });

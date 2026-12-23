@@ -7,6 +7,7 @@
 // - GET /uji/<PAGE_TOKEN>       judge/browser call page (Voice SDK)
 // - GET /uji/<PAGE_TOKEN>/voice-token  short-lived Voice SDK access token
 // - GET /uji/<PAGE_TOKEN>/score        which stories this browser has heard, how the last call ended
+// - GET /uji/<PAGE_TOKEN>/turns        whose turn it is in this browser's call, as it changes (turns.js)
 // - GET /uji/<DEBUG_TOKEN>/transkrip   owner-only debug transcript (404 if unset)
 // - GET /health                 includes a fingerprint of the running code (build.js)
 //
@@ -36,6 +37,7 @@ import { validateTwilioSignature, tokenMatches, CallLimiter } from './security.j
 import { conversationRelayTwiml, languageMenuTwiml, refusalTwiml, refusalMessage } from './twiml.js';
 import { mintVoiceToken, CALLER_ID_RE } from './voice-token.js';
 import { scoreCard } from './score.js';
+import { TurnFeed } from './turns.js';
 import { CallNotes } from './notes.js';
 import { buildId } from './build.js';
 
@@ -48,8 +50,8 @@ const MAX_CALL_MS = 5 * 60_000;
  *   default (Deepgram nova-3)             1.3 to 2.6 s, 1.9 on average
  *   flux, Twilio's threshold of 0.8       1.8 to 2.0 s
  *   flux, threshold 0.5, at most 1 s      1.2 to 1.7 s, 1.45 on average
+ *   flux, threshold 0.5, at most 0.7 s    1.0 to 1.7 s, 1.23 on average (in use)
  *   Twilio's own turnDetection            3.2 to 3.5 s
- * The slowest answers in the third row had waited out the whole second, so it is now 0.7 s. Not measured since.
  */
 export const STT_PROFILES = {
   default: {},
@@ -183,7 +185,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
   const notes = new CallNotes({ dir: dataDir, keepDays: g.keepNotesDays ?? 0, onWarn: (message) => baseLogger('notes_warning', { message }), ...(g.now ? { now: g.now } : {}) });
   const build = buildId();
   const logger = (event, data = {}) => {
-    if (['call_start', 'speaking', 'partial', 'caller', 'hold', 'kancil', 'interrupt', 'llm_gate', 'llm_fallback', 'second_opinion', 'call_end', 'twilio_error'].includes(event)) {
+    if (['call_start', 'speaking', 'partial', 'caller', 'hold', 'kancil', 'interrupt', 'lost_words', 'llm_gate', 'llm_fallback', 'second_opinion', 'call_end', 'twilio_error'].includes(event)) {
       notes.add(event, data);
     }
     if (!g.logTranscripts && (event === 'caller' || event === 'kancil' || event === 'llm_gate') && 'text' in data) {
@@ -197,6 +199,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
   // never stop the server (see memory.js).
   const memory = new CallerMemory({ dir: dataDir, onWarn: (message) => logger('memory_warning', { message }) });
   const sessions = new Set();
+  const turns = new TurnFeed();
   const limiter = new CallLimiter({ maxConcurrent: g.maxConcurrent ?? 3, maxPerCallerPerHour: g.maxPerCallerPerHour ?? 6, maxGlobalPerHour: g.maxGlobalPerHour ?? 20, maxGlobalPerDay: g.maxGlobalPerDay ?? 25, dailyFile: join(dataDir, 'daily-starts.json'), onWarn: (message) => logger('call_limit_warning', { message }), ...(g.now ? { now: g.now } : {}) });
   limiter.setKillSwitch(Boolean(g.killSwitch));
   let englishCalls = 0;
@@ -290,10 +293,10 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         return;
       }
 
-      const uji = path.match(/^\/uji\/([^/]+)(\/voice-token|\/score|\/twilio\.min\.js|\/transkrip)?$/);
+      const uji = path.match(/^\/uji\/([^/]+)(\/voice-token|\/score|\/turns|\/twilio\.min\.js|\/transkrip)?$/);
       if (uji && req.method === 'GET') {
         // Transcript is DEBUG_TOKEN-only and dead (404) when it is unset;
-        // page, voice-token, score and the SDK script are PAGE_TOKEN-only. Neither
+        // page, voice-token, score, turns and the SDK script are PAGE_TOKEN-only. Neither
         // accepts WS_TOKEN, and PAGE_TOKEN opens neither socket nor transcript.
         const expected = uji[2] === '/transkrip' ? g.debugToken : g.pageToken;
         const presented = safeDecode(uji[1]);
@@ -329,6 +332,15 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
           const identity = url.searchParams.get('identity') ?? '';
           res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
           res.end(JSON.stringify(scoreCard(memory.get(CALLER_ID_RE.test(identity) ? `client:${identity}` : ''))));
+          return;
+        }
+        if (uji[2] === '/turns') {
+          const identity = url.searchParams.get('identity') ?? '';
+          if (!CALLER_ID_RE.test(identity) || !turns.add(`client:${identity}`, res)) {
+            // 204 tells the browser not to come back; the page then shows what it can hear by itself.
+            res.writeHead(204, { 'Cache-Control': 'no-store' });
+            res.end();
+          }
           return;
         }
         // Full-hour token: the endpoint already sits behind the secret
@@ -395,7 +407,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
       llm,
       memory,
       config,
-      log: logger,
+      log: (event, data) => { logger(event, data); turns.tell(session.from, event, data); },
       send: (m) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); },
     });
     sessions.add(session);
@@ -441,6 +453,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         limiter,
         close: () => new Promise((done) => {
           for (const c of wss.clients) c.terminate();
+          turns.close();
           wss.close(() => server.close(() => done()));
         }),
       });

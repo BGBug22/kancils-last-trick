@@ -1,0 +1,116 @@
+// Whose turn it is, on the call page: what Twilio tells the server, passed on to the browser that is calling, and what
+// the page makes of it. The levels are those of a live call (23 Dec 2026, 14.22 WIB, one Android phone, loudspeaker).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import WebSocket from 'ws';
+import { startServer } from '../src/server.js';
+import { TurnFeed } from '../src/turns.js';
+import { MockLLM } from '../src/llm/mock.js';
+import { tmpDir, page } from './helpers.js';
+
+const ME = 'juri_0123456789abcdef';
+const OTHER = 'juri_ffffffffffffffff';
+const HIM = 0.37, ECHO = 0.22, QUIET = 0.02, KANCIL = 0.3; // loudness
+
+test('his turn is shown as his turn, although the phone hears Kancil\'s echo', async () => {
+  const p = await page(); await p.call();
+  assert.equal(p.hear(800, QUIET, 0), 'open', 'nobody has said anything yet');
+  p.server('talk'); assert.equal(p.hear(4000, 0, KANCIL), 'talk'); assert.equal(p.$('status').textContent, 'Kancil is talking'); assert.ok(p.props['--m'] > 0.5);
+  assert.equal(p.hear(500, ECHO, KANCIL), 'talk'); assert.equal(p.hear(500, 0.39, KANCIL), 'talk', 'echo is never "You cut him off"'); assert.equal(p.props['--c'], 0);
+  p.hear(3000, 0, KANCIL); p.server('done');
+  assert.equal(p.hear(500, 0, 0), 'turn'); assert.equal(p.$('status').textContent, 'Your turn, Mister Crocodile');
+  assert.equal(p.hear(1100, ECHO, 0), 'turn', 'what is left of the echo is not him'); assert.equal(p.props['--c'], 0);
+  assert.equal(p.hear(400, HIM, 0), 'hear'); assert.ok(p.props['--c'] > 0.3);
+  assert.equal(p.hear(700, QUIET, 0), 'hear', 'he may go on');
+  p.server('hear', 'think'); assert.equal(p.hear(100, QUIET, 0), 'think');
+  p.hear(300, QUIET, 0); p.server('talk'); assert.equal(p.hear(300, QUIET, 0), 'talk', 'the voice is on its way');
+  assert.equal(p.hear(6500, 0, KANCIL), 'talk');
+  p.server('done'); assert.equal(p.hear(600, 0, 0), 'turn');
+});
+
+test('a barge-in is shown when Twilio has stopped him, and what comes after it too', async () => {
+  const p = await page(); await p.call(); p.hear(800, QUIET, 0); p.server('talk'); p.hear(5000, 0, KANCIL);
+  assert.equal(p.hear(600, HIM, KANCIL), 'talk');
+  p.server('hear', 'cut', 'think'); // all three come at once: "No." is a whole answer
+  assert.equal(p.hear(200, QUIET, KANCIL), 'cut'); assert.equal(p.$('status').textContent, 'You cut him off');
+  assert.equal(p.hear(900, HIM, 0), 'cut');
+  assert.equal(p.hear(600, HIM, 0), 'hear', 'he goes on: "I will eat you!"');
+  p.hear(700, QUIET, 0); p.server('hear', 'think'); assert.equal(p.hear(300, QUIET, 0), 'think');
+  p.server('talk'); assert.equal(p.hear(1000, 0, KANCIL), 'talk');
+  // Kancil answers at once: no need to look startled any longer.
+  p.server('cut', 'think'); p.hear(500, 0, 0); assert.equal(p.root.dataset.s, 'cut'); p.server('talk'); assert.equal(p.hear(300, 0, KANCIL), 'talk');
+});
+
+test('Kancil stops for breath, a cough, a noisy room: none of them changes whose turn it is for long', async () => {
+  const p = await page(); await p.call(); p.server('talk'); p.hear(3000, 0, KANCIL);
+  assert.equal(p.hear(1000, 0, 0), 'talk', 'only Twilio knows that he is done'); p.hear(2000, 0, KANCIL);
+  assert.equal(p.hear(1700, 0, 0), 'turn', 'the word "done" got lost');
+  assert.equal(p.hear(400, 0.5, 0), 'hear'); assert.equal(p.hear(1700, QUIET, 0), 'turn');
+  p.server('think'); assert.equal(p.hear(400, QUIET, 0), 'think'); assert.equal(p.hear(6000, QUIET, 0), 'turn');
+  const loud = await page(); await loud.call(); loud.server('talk'); loud.hear(2000, 0, KANCIL); loud.server('done'); loud.hear(9000, 0.24, 0);
+  loud.server('talk'); loud.hear(3000, 0, KANCIL); loud.server('done');
+  assert.equal(loud.hear(5000, 0.3, 0), 'turn', 'the room was that loud before Kancil spoke'); assert.equal(loud.hear(400, 0.5, 0), 'hear');
+});
+
+test('without word from the server the page says only what it can hear', async () => {
+  for (const feed of [false, true]) { // no EventSource in this browser; or it is there and stays silent (Indonesian calls)
+    const p = await page({ feed }); await p.call();
+    assert.equal(p.hear(2000, 0, KANCIL), 'talk'); assert.equal(p.hear(700, HIM, KANCIL), 'talk');
+    assert.equal(p.hear(700, QUIET, 0), 'talk', 'he may only be taking a breath'); assert.equal(p.hear(300, QUIET, 0), 'turn');
+    assert.equal(p.hear(500, HIM, 0), 'hear'); assert.equal(p.hear(1200, QUIET, 0), 'hear'); assert.equal(p.hear(1000, 0, KANCIL), 'talk');
+    p.$('putus').click(); await p.flush(); assert.equal(p.root.dataset.s, 'idle'); assert.equal(p.props['--m'], 0);
+  }
+  // An Indonesian call has no speaker events, but the words that came in and the interruptions are passed on.
+  const p = await page({ search: '?lang=id' }); await p.call(); p.hear(2000, 0, KANCIL); p.hear(1000, 0, 0);
+  p.server('think'); assert.equal(p.hear(300, QUIET, 0), 'think'); p.hear(2000, 0, KANCIL); assert.equal(p.hear(1000, 0, 0), 'turn');
+});
+
+test('the page listens to its own call, and only as long as it lasts', async () => {
+  const p = await page(); assert.equal(p.feeds.length, 0); await p.call();
+  assert.equal(p.feeds[0].url, `/uji/kunci/turns?identity=${ME}`); assert.ok(p.feeds[0].open);
+  p.server('talk', 'cut'); p.$('putus').click(); await p.flush(); assert.equal(p.feeds[0].open, false);
+  await p.call(); assert.equal(p.feeds.length, 2); assert.equal(p.hear(1000, 0, KANCIL), 'talk', 'nothing is left of the call before');
+});
+
+/** Reads the words of a feed as they come. */
+async function follow(url) {
+  const res = await fetch(url); const all = { status: res.status, type: res.headers.get('content-type'), raw: '' };
+  if (res.status === 200) (async () => { const text = new TextDecoder(); try { for await (const part of res.body) all.raw += text.decode(part, { stream: true }); } catch { /* closed */ } })();
+  return Object.assign(all, { words: () => [...all.raw.matchAll(/^data: (.*)$/gm)].map((m) => m[1]) });
+}
+
+test('GET /turns: the course of this browser\'s own call, word by word, and nothing that was said', async () => {
+  const s = await startServer({ port: 0, llm: new MockLLM(), dataDir: tmpDir(), log: () => {}, guards: { pageToken: 'halaman-123456', wsToken: 'soket-123456', debugToken: 'rahasia-123456' } });
+  const at = (token, identity) => `http://127.0.0.1:${s.port}/uji/${token}/turns?identity=${encodeURIComponent(identity)}`;
+  try {
+    for (const wrong of ['soket-123456', 'rahasia-123456', 'x']) assert.equal((await follow(at(wrong, ME))).status, 404);
+    for (const nobody of ['', 'client:' + ME, '../callers.json', '__proto__']) assert.equal((await follow(at('halaman-123456', nobody))).status, 204, nobody);
+    const mine = await follow(at('halaman-123456', ME)); const other = await follow(at('halaman-123456', OTHER));
+    assert.match(mine.type, /^text\/event-stream/);
+    const ws = new WebSocket(`ws://127.0.0.1:${s.port}/ws/soket-123456`); await new Promise((r) => { ws.on('open', r); });
+    const send = (m) => ws.send(JSON.stringify(m));
+    const speaks = (who, value) => send({ type: 'info', name: `${who}Speaking`, value });
+    send({ type: 'setup', sessionId: 'VX1', callSid: 'CA1', from: `client:${ME}`, to: '+1', direction: 'inbound', customParameters: { lang: 'en' } });
+    speaks('agent', 'on'); speaks('agent', 'off');
+    send({ type: 'prompt', voicePrompt: 'You are', last: false }); speaks('client', 'on'); speaks('client', 'off');
+    send({ type: 'prompt', voicePrompt: 'You are lying.', lang: 'en-US', last: true });
+    speaks('agent', 'on'); send({ type: 'interrupt', utteranceUntilInterrupt: 'I am', durationUntilInterruptMs: 300 });
+    for (let i = 0; i < 100 && !mine.words().includes('cut'); i += 1) await new Promise((r) => { setTimeout(r, 10); });
+    assert.deepEqual(mine.words(), ['talk', 'done', 'hear', 'hear', 'think', 'talk', 'cut']);
+    assert.match(mine.raw, /^(?:: here\n\n)(?:data: [a-z]{3,5}\n\n)+$/, 'one known word at a time');
+    assert.deepEqual(other.words(), []);
+    ws.close();
+  } finally { await s.close(); }
+});
+
+test('a feed goes with its page, and there are never too many', () => {
+  const pretend = () => Object.assign(new EventEmitter(), { sent: '', ended: false, writeHead() {}, write(x) { this.sent += x; }, end() { this.ended = true; this.emit('close'); } });
+  const feed = new TurnFeed({ max: 2 });
+  const [a, a2, b] = [pretend(), pretend(), pretend()];
+  assert.ok(feed.add('a', a)); assert.ok(feed.add('a', a2)); assert.equal(feed.add('b', b), false); assert.equal(b.sent, '');
+  feed.tell('a', 'interrupt'); feed.tell('a', 'caller', { text: 'secret' }); feed.tell('b', 'partial'); feed.tell(null, 'partial'); feed.tell('a', 'call_end');
+  for (const tab of [a, a2]) assert.equal(tab.sent, ': here\n\ndata: cut\n\ndata: think\n\n');
+  a.emit('close'); assert.ok(feed.add('b', b)); feed.tell('a', 'partial'); assert.doesNotMatch(a.sent, /hear\n/); assert.match(a2.sent, /hear\n/);
+  feed.close(); assert.ok(a2.ended && b.ended); assert.equal(feed.lines.size, 0);
+});
