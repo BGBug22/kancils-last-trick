@@ -30,6 +30,11 @@ const DEFAULTS = {
   // In two live calls (23 Dec 2026) the rest of "No, I will eat you!" was noticed 0.70 and 0.96 seconds after the "No."
   cutInHoldMs: 1000,
   holdMaxMs: 4000,
+  // The call page hears the rest sooner than speech-to-text reports it, and says so while he talks. In a third live call
+  // (17.24 WIB) that report took 1.7 seconds. Each word from the page is good for pageHoldMs, all of them for
+  // pageHoldMaxMs after the "No.": a noisy room must not keep Kancil quiet.
+  pageHoldMs: 1500,
+  pageHoldMaxMs: 3000,
   // Twilio says that he spoke, but his words never come: ask him to say it again, a few times at most.
   lostWordsMs: 600,
   lostWordsMax: 3,
@@ -169,13 +174,13 @@ export class CallSession {
    * already begun to answer the "No.". Partial transcripts and speaker events tell us whether he goes on.
    */
   _hold(text) {
-    const held = { text, more: false, timer: null };
     const t0 = this.now();
+    const held = { text, more: false, timer: null, t0, until: 0, page: 0 };
     held.done = new Promise((resolve) => {
       held.end = (answer, wentOn = held.more) => {
         clearTimeout(held.timer);
         this.held = null;
-        this.log('hold', { ms: this.now() - t0, wentOn });
+        this.log('hold', { ms: this.now() - t0, wentOn, ...(held.page ? { page: held.page } : {}) });
         resolve(answer ? this._judge(text) : undefined);
       };
     });
@@ -185,8 +190,18 @@ export class CallSession {
   }
 
   _holdFor(ms) {
+    const until = this.now() + ms;
+    if (until <= this.held.until) return; // we already wait longer than that
+    this.held.until = until;
     clearTimeout(this.held.timer);
     this.held.timer = setTimeout(() => this.held?.end(true), ms);
+  }
+
+  /** From the call page: his microphone is loud right now (server.js, POST /speaking). Only counts while we wait. */
+  pageHearsCaller() {
+    if (!this.held) return;
+    this.held.page += 1;
+    this._holdFor(Math.min(this.cfg.pageHoldMs, this.held.t0 + this.cfg.pageHoldMaxMs - this.now()));
   }
 
   /** A transcript that is still growing. Its words are not used, only that he is speaking. */

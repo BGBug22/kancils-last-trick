@@ -9,6 +9,7 @@ const WORD = {
   partial: () => 'hear',
   caller: () => 'think',
   interrupt: () => 'cut',
+  call_end: ({ ending }) => (ending === 'hung_up' ? null : 'end'), // his last line is on its way: no more turns
 };
 
 export class TurnFeed {

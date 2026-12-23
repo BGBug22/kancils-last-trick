@@ -29,8 +29,8 @@ export const kancilLines = (r) => r.transcript.filter((e) => e.who === 'kancil')
  * The call page's own script against a pretend document, clock, line and server. `hear(ms, input, output)` is what
  * the SDK reports about both voices, `server(word)` what our server passes on from Twilio (src/turns.js).
  */
-export async function page({ scores = [], search = '', feed = true } = {}) {
-  const els = {}; const props = {}; let now = 1_000_000; let line = null; let asked = 0; const feeds = [];
+export async function page({ scores = [], search = '', feed = true, deaf = false } = {}) {
+  const els = {}; const props = {}; let now = 1_000_000; let line = null; let asked = 0; const feeds = []; const told = [];
   class El { constructor() { this.textContent = ''; this.innerHTML = ''; this.style = {}; this.listeners = {}; } addEventListener(e, f) { (this.listeners[e] ??= []).push(f); } click() { if (!this.disabled) { this.onclick?.(); this.listeners.click?.forEach((f) => f()); } } }
   const $ = (id) => (els[id] ??= new El());
   const root = { lang: '', dataset: {}, style: { setProperty: (k, v) => { props[k] = Number(v); } } };
@@ -38,7 +38,8 @@ export async function page({ scores = [], search = '', feed = true } = {}) {
   const sandbox = { console, URLSearchParams, clearTimeout, setTimeout: (f) => setImmediate(f), Date: { now: () => now }, location: { pathname: '/uji/kunci', search },
     document: { getElementById: $, documentElement: root, write() {} }, localStorage: { getItem: () => 'juri_0123456789abcdef', setItem() {} }, crypto: { getRandomValues: (a) => a.fill(7) }, Twilio: { Device },
     ...(feed ? { EventSource: class { constructor(url) { this.url = url; this.open = true; feeds.push(this); } close() { this.open = false; } } } : {}),
-    fetch: async (url) => {
+    fetch: async (url, o) => {
+      if (o?.method === 'POST') { told.push({ at: now, url }); if (deaf) throw new Error('no connection'); return { ok: true }; }
       if (!url.includes('/score')) return { ok: true, json: async () => ({ token: 't' }) };
       const card = scores[Math.min(asked++, scores.length - 1)];
       if (!card) throw new Error('no connection');
@@ -50,5 +51,5 @@ export async function page({ scores = [], search = '', feed = true } = {}) {
   await flush();
   const hear = (ms, input, output) => { for (let i = 0; i < ms / 50; i += 1) { now += 50; line.emit('volume', input, output); } return root.dataset.s; };
   const server = (...words) => { for (const data of words) feeds.at(-1).onmessage({ data }); };
-  return { $, props, root, flush, hear, server, feeds, line: () => line, call: async () => { $('panggil').click(); await flush(); line.emit('accept'); } };
+  return { $, props, root, flush, hear, server, feeds, told, line: () => line, call: async () => { $('panggil').click(); await flush(); line.emit('accept'); } };
 }

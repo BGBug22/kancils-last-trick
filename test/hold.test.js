@@ -65,6 +65,26 @@ test('live call of 14.22 WIB, in real time: this time it came after 0.96 seconds
   assert.deepEqual(c.holds(), [true]);
 });
 
+test('live call of 17.24 WIB, in real time: the page hears him go on, the words come 2.1 seconds after the "No."', async () => {
+  const c = await talking({ config: { cutInHoldMs: undefined, holdMaxMs: undefined } });
+  c.s.pageHearsCaller(); // before there is anything to wait for: ignored
+  const first = c.say('No.');
+  await wait(600); c.s.pageHearsCaller(); await wait(300); c.s.pageHearsCaller(); await wait(300); c.s.pageHearsCaller();
+  await wait(900); assert.equal(c.beats().length, 3, 'not a sound in between'); await c.say('I will eat you.'); await first; c.s.close();
+  assert.deepEqual(c.beats(), ['open', 'pitch', 'press', 'switch']); assert.deepEqual(c.holds(), [true]);
+  assert.equal(c.logs.find((l) => l.event === 'hold').page, 3);
+});
+
+test('a page that only hears noise cannot keep Kancil quiet', async () => {
+  const c = await talking({ config: { cutInHoldMs: 40, pageHoldMs: 60, pageHoldMaxMs: 150 } });
+  const t0 = performance.now(); const reply = c.say('No.');
+  const noise = setInterval(() => c.s.pageHearsCaller(), 10); await reply; clearInterval(noise); const ms = performance.now() - t0; c.s.close();
+  assert.ok(ms > 140 && ms < 230, `${ms} ms`); assert.deepEqual(c.holds(), [false]); assert.equal(c.beats().at(-1), 'switch');
+  // Twilio's own word counts for longer, and the page does not shorten it.
+  const d = await talking({ config: { cutInHoldMs: 40, holdMaxMs: 200, pageHoldMs: 20, pageHoldMaxMs: 60 } });
+  const t1 = performance.now(); const later = d.say('No.'); await d.partial('I'); d.s.pageHearsCaller(); await later; assert.ok(performance.now() - t1 > 185); d.s.close();
+});
+
 test('a "No!" that stays a "No!" is answered after a short breath', async () => {
   const c = await talking();
   const t0 = performance.now(); await c.say('No!'); const ms = performance.now() - t0; c.s.close();

@@ -53,6 +53,32 @@ test('Kancil stops for breath, a cough, a noisy room: none of them changes whose
   assert.equal(loud.hear(5000, 0.3, 0), 'turn', 'the room was that loud before Kancil spoke'); assert.equal(loud.hear(400, 0.5, 0), 'hear');
 });
 
+test('live call of 17.24 WIB: the page hears the rest of his sentence long before speech-to-text, and tells the server', async () => {
+  const p = await page(); await p.call(); p.hear(800, QUIET, 0); p.server('talk'); p.hear(6000, 0, KANCIL);
+  p.hear(900, HIM, KANCIL); assert.equal(p.told.length, 0, 'over Kancil it might be echo');
+  p.server('hear', 'cut', 'think'); p.hear(100, QUIET, KANCIL); p.hear(300, ECHO, 0); assert.equal(p.told.length, 0, 'what is left of the echo');
+  p.hear(900, HIM, 0); assert.equal(p.told.length, 3, 'three times in 0.9 seconds'); assert.equal(p.told[0].url, `/uji/kunci/speaking?identity=${ME}`);
+  p.hear(3000, QUIET, 0); assert.equal(p.told.length, 3, 'he is quiet now');
+  p.server('talk'); p.hear(5000, 0, KANCIL); p.server('done'); p.hear(700, QUIET, 0); p.hear(1500, HIM, 0); assert.equal(p.told.length, 3, 'an ordinary answer needs no such help');
+  // The server cannot be reached: the call goes on as before.
+  const alone = await page({ deaf: true }); await alone.call(); alone.hear(800, QUIET, 0); alone.server('talk'); alone.hear(3000, 0, KANCIL); alone.server('cut');
+  assert.equal(alone.hear(900, HIM, 0), 'cut'); await alone.flush(); assert.ok(alone.told.length); assert.equal(alone.hear(700, HIM, 0), 'hear');
+});
+
+test('live call of 17.24 WIB: a scrap of his voice after a barge-in is not Kancil talking again', async () => {
+  const p = await page(); await p.call(); p.server('talk'); p.hear(3000, 0, KANCIL); p.server('cut'); p.hear(1100, 0, 0);
+  p.server('talk'); p.hear(400, 0, 0); p.server('cut', 'think'); p.hear(150, 0, 0);
+  assert.equal(p.hear(200, 0, KANCIL), 'cut'); assert.equal(p.hear(700, 0, 0), 'cut'); assert.equal(p.hear(300, 0, 0), 'think');
+  p.server('talk'); assert.equal(p.hear(300, 0, KANCIL), 'talk');
+});
+
+test('after his last line it is nobody\'s turn, and the river shows that the microphone works', async () => {
+  const p = await page(); await p.call(); p.server('talk'); p.hear(2000, 0.21, KANCIL); assert.equal(p.props['--r'], 0.21); assert.equal(p.props['--c'], 0);
+  p.server('done'); p.hear(600, 0, 0); p.server('think', 'end', 'talk'); p.hear(3000, 0, KANCIL); p.server('done');
+  assert.equal(p.hear(900, 0, 0), 'talk'); p.$('putus').click(); await p.flush(); assert.equal(p.props['--r'], 0);
+  await p.call(); p.server('talk'); p.hear(2000, 0, KANCIL); p.server('done'); assert.equal(p.hear(600, 0, 0), 'turn', 'a new call has turns again');
+});
+
 test('without word from the server the page says only what it can hear', async () => {
   for (const feed of [false, true]) { // no EventSource in this browser; or it is there and stays silent (Indonesian calls)
     const p = await page({ feed }); await p.call();
@@ -85,6 +111,9 @@ test('GET /turns: the course of this browser\'s own call, word by word, and noth
   const at = (token, identity) => `http://127.0.0.1:${s.port}/uji/${token}/turns?identity=${encodeURIComponent(identity)}`;
   try {
     for (const wrong of ['soket-123456', 'rahasia-123456', 'x']) assert.equal((await follow(at(wrong, ME))).status, 404);
+    const speaking = async (token, identity, method = 'POST') => (await fetch(at(token, identity).replace('/turns', '/speaking'), { method })).status;
+    for (const wrong of ['soket-123456', 'rahasia-123456', 'x']) assert.equal(await speaking(wrong, ME), 404);
+    assert.equal(await speaking('halaman-123456', ME, 'GET'), 404); assert.equal(await speaking('halaman-123456', ME), 204, 'no call yet, no harm');
     for (const nobody of ['', 'client:' + ME, '../callers.json', '__proto__']) assert.equal((await follow(at('halaman-123456', nobody))).status, 204, nobody);
     const mine = await follow(at('halaman-123456', ME)); const other = await follow(at('halaman-123456', OTHER));
     assert.match(mine.type, /^text\/event-stream/);
@@ -100,6 +129,11 @@ test('GET /turns: the course of this browser\'s own call, word by word, and noth
     assert.deepEqual(mine.words(), ['talk', 'done', 'hear', 'hear', 'think', 'talk', 'cut']);
     assert.match(mine.raw, /^(?:: here\n\n)(?:data: [a-z]{3,5}\n\n)+$/, 'one known word at a time');
     assert.deepEqual(other.words(), []);
+    // The page may speak up for its own call only.
+    const [session] = s.sessions; let heard = 0; session.pageHearsCaller = () => { heard += 1; };
+    await speaking('halaman-123456', OTHER); await speaking('halaman-123456', ''); assert.equal(heard, 0); await speaking('halaman-123456', ME); assert.equal(heard, 1);
+    send({ type: 'dtmf', digit: '1' }); for (let i = 0; i < 100 && !mine.words().includes('end'); i += 1) await new Promise((r) => { setTimeout(r, 10); });
+    assert.equal(mine.words().at(-1), 'end'); assert.deepEqual(other.words(), []);
     ws.close();
   } finally { await s.close(); }
 });
@@ -109,7 +143,7 @@ test('a feed goes with its page, and there are never too many', () => {
   const feed = new TurnFeed({ max: 2 });
   const [a, a2, b] = [pretend(), pretend(), pretend()];
   assert.ok(feed.add('a', a)); assert.ok(feed.add('a', a2)); assert.equal(feed.add('b', b), false); assert.equal(b.sent, '');
-  feed.tell('a', 'interrupt'); feed.tell('a', 'caller', { text: 'secret' }); feed.tell('b', 'partial'); feed.tell(null, 'partial'); feed.tell('a', 'call_end');
+  feed.tell('a', 'interrupt'); feed.tell('a', 'caller', { text: 'secret' }); feed.tell('b', 'partial'); feed.tell(null, 'partial'); feed.tell('a', 'call_end', { ending: 'hung_up' });
   for (const tab of [a, a2]) assert.equal(tab.sent, ': here\n\ndata: cut\n\ndata: think\n\n');
   a.emit('close'); assert.ok(feed.add('b', b)); feed.tell('a', 'partial'); assert.doesNotMatch(a.sent, /hear\n/); assert.match(a2.sent, /hear\n/);
   feed.close(); assert.ok(a2.ended && b.ended); assert.equal(feed.lines.size, 0);

@@ -48,12 +48,13 @@
   #cerita .fooled .daun svg:first-child { fill: var(--mango); }
   #cerita small { display: block; font-size: 14px; opacity: .85; }
 
-  /* The scene. --m and --c are the loudness of Kancil and of the caller, 0 to 1. */
+  /* The scene. --m and --c are the loudness of Kancil and of the caller, --r is all that the microphone hears, 0 to 1. */
   #k, #head, #ear-l, #ear-r, #arm-l, #arm-r, #brows, #eyes, #croc-top, #mouth { transform-box: fill-box; transition: transform .22s cubic-bezier(.3, 1.5, .5, 1); }
   #mouth { transform-origin: 50% 0; transform: scaleY(calc(.24 + var(--m, 0) * .95)); transition-duration: .07s; }
   #head { transform-origin: 50% 88%; transform: rotate(calc(var(--m, 0) * 4deg)); }
   #arm-r { transform-origin: 0 100%; transform: rotate(calc(var(--m, 0) * -16deg)); }
   #arm-l { transform-origin: 100% 40%; transform: rotate(calc(var(--m, 0) * 11deg)); }
+  #ripples path { transform-box: fill-box; transform-origin: 50% 50%; transform: scaleY(calc(1 + var(--r, 0) * 5)); transition: transform .09s linear; }
   #croc-top { transform-origin: 8% 90%; transform: rotate(calc(var(--c, 0) * -7deg)); }
   #ear-l { transform-origin: 88% 96%; } #ear-r { transform-origin: 12% 96%; }
   #leg-out, #flag, #frown, #sweat, #dots, #blink { visibility: hidden; }
@@ -70,7 +71,7 @@
   [data-s=won] #ear-l { transform: rotate(-58deg); } [data-s=won] #ear-r { transform: rotate(58deg); } [data-s=won] #head { transform: rotate(-5deg) translateY(4px); }
   [data-s=lost] #k { transform: translate(38px, 35px) scale(.72); } [data-s=lost] #leg-in { visibility: hidden; } [data-s=lost] #leg-out { visibility: visible; }
   [data-s=lost] #mouth { transform: scaleY(1); } [data-s=lost] #croc-top { transform: rotate(-9deg); } [data-s=lost] .croc-lid { visibility: hidden; }
-  @media (prefers-reduced-motion: reduce) { #blink, #dots circle { animation: none !important; } #k, #head, #ear-l, #ear-r, #arm-l, #arm-r, #croc-top { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #blink, #dots circle { animation: none !important; } #k, #head, #ear-l, #ear-r, #arm-l, #arm-r, #croc-top { transition: none; } #ripples path { transform: none; } }
 </style>
 </head>
 <body>
@@ -167,7 +168,7 @@
 </g>
 <!-- air di depan -->
 <path d="M-1200,264q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0V600H-1200Z" fill="url(#deep)"/>
-<g fill="none" stroke="#d8f7ee" stroke-width="2.4" stroke-linecap="round" opacity=".55"><path d="M60,276q14,-5 28,0t28,0"/><path d="M246,274q12,-4 24,0t24,0t24,0"/><path d="M150,292q12,-4 24,0t24,0"/><path d="M332,294q10,-4 20,0t20,0"/><path d="M12,300q10,-4 20,0t20,0"/><path d="M-260,282q14,-5 28,0t28,0"/><path d="M560,284q14,-5 28,0t28,0"/></g>
+<g id="ripples" fill="none" stroke="#d8f7ee" stroke-width="2.4" stroke-linecap="round" opacity=".55"><path d="M60,276q14,-5 28,0t28,0"/><path d="M246,274q12,-4 24,0t24,0t24,0"/><path d="M150,292q12,-4 24,0t24,0"/><path d="M332,294q10,-4 20,0t20,0"/><path d="M12,300q10,-4 20,0t20,0"/><path d="M-260,282q14,-5 28,0t28,0"/><path d="M560,284q14,-5 28,0t28,0"/></g>
 </svg>
 <main>
 <p id="status" role="status">Waking Kancil up...</p>
@@ -383,22 +384,26 @@
   // Whose turn it is. Twilio knows it best, and the server passes that on one word at a time (src/turns.js): Kancil
   // talks, he is done, you are heard, your words are in, you cut him off. The microphone alone cannot tell: it also
   // hears the room and Kancil's own echo.
-  let feed = null, said = '', saidAt = 0, cutAt = 0;
+  let feed = null, said = '', saidAt = 0, cutAt = 0, over = false;
   function listenIn() {
-    feed?.close(); feed = null; said = ''; saidAt = cutAt = 0;
+    feed?.close(); feed = null; said = ''; saidAt = cutAt = 0; over = false;
     try {
       feed = new EventSource(base + '/turns?identity=' + encodeURIComponent(callerId));
-      feed.onmessage = ({ data }) => { if (data === 'cut') cutAt = Date.now(); else { said = data; saidAt = Date.now(); } };
+      feed.onmessage = ({ data }) => {
+        if (data === 'cut') cutAt = Date.now(); else if (data === 'end') over = true; else { said = data; saidAt = Date.now(); }
+      };
     } catch (e) { /* without it the page still shows who can be heard */ }
   }
 
   // The SDK reports the loudness of both voices every 50 ms (input = caller, output = Kancil, 0 to 1).
   function watchTurns(thisCall) {
-    let kancilAt = 0, beganAt = 0, youAt = 0, floor = 1, loud = 0, shownAt = 0;
+    let kancilAt = 0, beganAt = 0, youAt = 0, floor = 1, loud = 0, shownAt = 0, toldAt = 0;
     thisCall.on('volume', (input, output) => {
       if (call !== thisCall) return;
       const t = Date.now();
-      if (output > 0.04) { if (t - kancilAt > 400) beganAt = t; kancilAt = t; }
+      // A scrap of sound right after a barge-in is left over from what he was saying. A new start is announced first.
+      const fresh = t - cutAt > 600 || (said === 'talk' && saidAt > cutAt);
+      if (output > 0.04) { if (t - kancilAt > 400 && fresh) beganAt = t; kancilAt = t; }
       // He pauses between sentences, so silence alone does not mean that he is done.
       const kancil = t - kancilAt < ({ talk: 1500, done: 300 }[said] ?? 800) || (said === 'talk' && t - saidAt < 1500);
       if (!kancil) floor = Math.min(input, floor + 0.0015);    // the noise of the room: falls at once, rises slowly
@@ -408,11 +413,18 @@
       if (!kancilAt && !youAt) return;                         // the line is open, nobody has said anything yet
       const since = (at) => (at > beganAt ? t - at : Infinity); // what came before Kancil's present words is over
       const cut = since(cutAt) < 1200;
+      // "No, ... I will eat you!" After a barge-in the server waits a moment for the rest. This page hears that rest at
+      // once, speech-to-text reports it up to 1.7 seconds later, so tell the server.
+      if (loud > 1 && since(cutAt) < 4000 && t - toldAt > 300) {
+        toldAt = t;
+        fetch(base + '/speaking?identity=' + encodeURIComponent(callerId), { method: 'POST' }).catch(() => {});
+      }
+      root.style.setProperty('--r', Math.min(1, input).toFixed(2));
       root.style.setProperty('--m', Math.min(1, output * 2.6).toFixed(2));
       root.style.setProperty('--c', loud > 3 && (cut || !kancil) ? Math.min(1, input * 1.8).toFixed(2) : '0');
       const next = cut ? 'cut' : kancil ? 'talk'
         : said === 'think' && saidAt > youAt && since(saidAt) < 6000 ? 'think'
-          : since(youAt) < 1500 || (said === 'hear' && since(saidAt) < 5000) ? 'hear' : 'turn';
+          : since(youAt) < 1500 || (said === 'hear' && since(saidAt) < 5000) ? 'hear' : over ? 'talk' : 'turn';
       if (next !== statusKey && t - shownAt > 250) { shownAt = t; setStatus(next); }
     });
   }
@@ -461,7 +473,7 @@
         btnPutus.style.display = 'none';
         btnPanggil.disabled = false;
         lockLang(false);
-        root.style.setProperty('--m', '0'); root.style.setProperty('--c', '0');
+        for (const v of ['--m', '--c', '--r']) root.style.setProperty(v, '0');
         try { thisDevice.destroy(); } catch (e) { /* already gone */ }
         if (key === 'ended') showResult();
       };

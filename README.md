@@ -27,7 +27,8 @@ there is no PSTN phone number. See [Honest limits](#honest-limits).
   opinion. It has a veto and nothing else: it can save the player, never make him lose.
 - **Barge-in.** `interruptible="any"`: talk over him and he panics and changes tactic. If you cut in with a word
   or two, he listens for a second whether more is coming, so "No, ... I will eat you!" gets one answer
-  and not two. A story you talked over before hearing it does not count: he starts it again ("Eh, eh, let me finish!").
+  and not two. Speech-to-text can take 1.7 seconds to report that rest. The call page hears it at once and tells the
+  server to keep listening (`POST /speaking`). A story you talked over before hearing it does not count: he starts it again ("Eh, eh, let me finish!").
 - **Lost words are part of the joke.** If Twilio reports that you spoke but no words arrive, Kancil does not wait in
   silence: "Pardon? You are talking with your mouth full, Mister Crocodile. Say that again?" The story waits too.
 - **Deterministic rules, LLM voice.** A small game engine decides fall/resist/neutral from
@@ -40,7 +41,7 @@ there is no PSTN phone number. See [Honest limits](#honest-limits).
 - **You see whose turn it is.** The call page draws the scene and follows the call. Twilio's speaker events, partial
   transcripts and interruptions travel through our server to the page, one word per change (`src/turns.js`): Kancil
   talks, your turn, he pricks up his ears while you talk, he thinks, he is startled when you cut him off. The loudness
-  of both voices moves the two mouths. After the call the page shows who won and which of his eleven stories you have
+  of both voices moves the two mouths, and the river ripples with all that the microphone hears. After the call the page shows who won and which of his eleven stories you have
   heard. The ones you have not heard stay a question mark.
 - **Guarded call page.** The browser call page sits behind a secret path token, TwiML
   requests are signature-checked, and calls are capped (3 concurrent, 5 minutes,
@@ -244,7 +245,7 @@ Test and intent numbers below were re-run 2026-12-22.
 - **No PSTN phone number.** Judges call from the browser page (Twilio Voice JavaScript SDK
   over WebRTC into Conversation Relay); PSTN behaviour (ringing, withheld caller ID,
   carrier audio) is untested and not part of the entry.
-- **The English reply style has been heard in six longer live calls** (23 Dec 2026, one player; he won three, lost one
+- **The English reply style has been heard in seven longer live calls** (23 Dec 2026, one player; he won three, lost two
   and hung up twice). That is enough to find gross faults, and it did (see the barge-in note above), but not to know
   how strangers play.
 - **Voice can stutter on a weak mobile signal.** In live Indonesian testing the conversation and
@@ -264,12 +265,17 @@ Test and intent numbers below were re-run 2026-12-22.
   Over all answers of a call the default averaged 1.9 seconds (six answers), one second of silence 1.45 (seven answers)
   and the setting in use 1.23 (six answers). Our own part, from the moment Twilio hands over the turn to the first
   sound, took 0.2 to 0.5 seconds (median 0.25, 23 answers, `waitsMs` in the call notes). The rest is the network and the
-  decision that he has finished. One call per row, so small differences mean nothing. In the last call he stopped
-  talking 0.8 seconds after the caller started to cut in; in the calls before that it was 1.8 to 2.
+  decision that he has finished. One call per row, so small differences mean nothing. A second call with the setting in
+  use gave 1.2 to 1.6 seconds for four ordinary answers, 2.0 for one (something knocked right after the caller spoke) and
+  1.5 after a barge-in. In all these calls he stopped talking 0.8 to 2 seconds after the caller started to cut in.
+- **The rest of a sentence after a barge-in comes late.** In four calls out of four Kancil had begun to answer the "No."
+  when "I will eat you!" arrived. Mostly it was too early to be heard; the last time 0.2 seconds of his voice slipped out. The call page now reports that
+  the caller is still talking. That has been checked with a replay of that call and with a pretend call in a real
+  browser, not in a live call yet.
 - **The turn display on the call page used to be a guess from loudness**, and in its first live call it was wrong:
   the phone's own echo made it claim "You cut him off" ten times too often, and it never showed "Your turn". Now it
-  goes by what Twilio reports. That has been checked with pretend calls that use the levels of that recording, not in
-  a live call yet. Indonesian calls have no speaker events, so there a long pause can still look like the end of his
+  goes by what Twilio reports. In the next live call "Your turn" came up within half a second after each of his five
+  speeches, and "You cut him off" only when the caller did. Indonesian calls have no speaker events, so there a long pause can still look like the end of his
   turn. It only changes the picture and the caption, never the call.
 - **Words can get lost when both talk at once.** In a live call a "No." spoken over Kancil's last word never reached us,
   although Twilio reported that the caller had spoken, and three seconds of silence followed. Now Kancil asks again

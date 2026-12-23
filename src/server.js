@@ -8,6 +8,7 @@
 // - GET /uji/<PAGE_TOKEN>/voice-token  short-lived Voice SDK access token
 // - GET /uji/<PAGE_TOKEN>/score        which stories this browser has heard, how the last call ended
 // - GET /uji/<PAGE_TOKEN>/turns        whose turn it is in this browser's call, as it changes (turns.js)
+// - POST /uji/<PAGE_TOKEN>/speaking    the other way round: this browser hears its caller talking on after a barge-in
 // - GET /uji/<DEBUG_TOKEN>/transkrip   owner-only debug transcript (404 if unset)
 // - GET /health                 includes a fingerprint of the running code (build.js)
 //
@@ -293,10 +294,10 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         return;
       }
 
-      const uji = path.match(/^\/uji\/([^/]+)(\/voice-token|\/score|\/turns|\/twilio\.min\.js|\/transkrip)?$/);
-      if (uji && req.method === 'GET') {
+      const uji = path.match(/^\/uji\/([^/]+)(\/voice-token|\/score|\/turns|\/speaking|\/twilio\.min\.js|\/transkrip)?$/);
+      if (uji && req.method === (uji[2] === '/speaking' ? 'POST' : 'GET')) {
         // Transcript is DEBUG_TOKEN-only and dead (404) when it is unset;
-        // page, voice-token, score, turns and the SDK script are PAGE_TOKEN-only. Neither
+        // page, voice-token, score, turns, speaking and the SDK script are PAGE_TOKEN-only. Neither
         // accepts WS_TOKEN, and PAGE_TOKEN opens neither socket nor transcript.
         const expected = uji[2] === '/transkrip' ? g.debugToken : g.pageToken;
         const presented = safeDecode(uji[1]);
@@ -341,6 +342,13 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
             res.writeHead(204, { 'Cache-Control': 'no-store' });
             res.end();
           }
+          return;
+        }
+        if (uji[2] === '/speaking') {
+          const from = `client:${url.searchParams.get('identity')}`;
+          for (const s of sessions) if (s.from === from) s.pageHearsCaller();
+          res.writeHead(204, { 'Cache-Control': 'no-store' });
+          res.end();
           return;
         }
         // Full-hour token: the endpoint already sits behind the secret
