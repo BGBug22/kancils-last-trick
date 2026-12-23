@@ -27,7 +27,8 @@ export const kancilLines = (r) => r.transcript.filter((e) => e.who === 'kancil')
 
 /**
  * The call page's own script against a pretend document, clock, line and server. `hear(ms, input, output)` is what
- * the SDK reports about both voices, `server(word)` what our server passes on from Twilio (src/turns.js).
+ * the SDK reports about both voices, `server(word)` what our server passes on from Twilio (src/turns.js), `voice` the
+ * audio element that the SDK plays Kancil through.
  */
 export async function page({ scores = [], search = '', feed = true, deaf = false } = {}) {
   const els = {}; const props = {}; let now = 1_000_000; let line = null; let asked = 0; const feeds = []; const told = [];
@@ -35,7 +36,9 @@ export async function page({ scores = [], search = '', feed = true, deaf = false
   const $ = (id) => (els[id] ??= new El());
   const root = { lang: '', dataset: {}, style: { setProperty: (k, v) => { props[k] = Number(v); } } };
   class Device { on() {} async register() {} destroy() {} updateToken() {} async connect() { const h = {}; line = { on: (e, f) => { h[e] = f; }, emit: (e, ...a) => h[e]?.(...a), disconnect: () => h.disconnect() }; return line; } }
-  const sandbox = { console, URLSearchParams, clearTimeout, setTimeout: (f) => setImmediate(f), Date: { now: () => now }, location: { pathname: '/uji/kunci', search },
+  class HTMLMediaElement { constructor(srcObject) { this.srcObject = srcObject; this.volume = 1; } play() { this.playing = true; } }
+  const p = {};
+  const sandbox = { console, URLSearchParams, HTMLMediaElement, clearTimeout, setTimeout: (f) => setImmediate(f), Date: { now: () => now }, location: { pathname: '/uji/kunci', search },
     document: { getElementById: $, documentElement: root, write() {} }, localStorage: { getItem: () => 'juri_0123456789abcdef', setItem() {} }, crypto: { getRandomValues: (a) => a.fill(7) }, Twilio: { Device },
     ...(feed ? { EventSource: class { constructor(url) { this.url = url; this.open = true; feeds.push(this); } close() { this.open = false; } } } : {}),
     fetch: async (url, o) => {
@@ -51,5 +54,6 @@ export async function page({ scores = [], search = '', feed = true, deaf = false
   await flush();
   const hear = (ms, input, output) => { for (let i = 0; i < ms / 50; i += 1) { now += 50; line.emit('volume', input, output); } return root.dataset.s; };
   const server = (...words) => { for (const data of words) feeds.at(-1).onmessage({ data }); };
-  return { $, props, root, flush, hear, server, feeds, told, line: () => line, call: async () => { $('panggil').click(); await flush(); line.emit('accept'); } };
+  const call = async () => { $('panggil').click(); await flush(); p.voice = new HTMLMediaElement({}); p.ringing = new HTMLMediaElement(null); p.voice.play(); p.ringing.play(); line.emit('accept'); };
+  return Object.assign(p, { $, props, root, flush, hear, server, feeds, told, line: () => line, call });
 }

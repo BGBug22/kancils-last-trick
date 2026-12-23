@@ -62,6 +62,17 @@ test('after the call: who won, and the list of stories', async () => {
   }
 });
 
+test('the story came to its end: who won is on the page the moment the line closes', async () => {
+  const p = await page({ scores: [card(1, { ending: 'hung_up' }), card(2, { ending: 'crocodile_wins' }, { 'tree-root': 'caught' })] });
+  await p.call(); p.server('talk'); p.hear(2000, 0.02, 0.3); p.server('end', 'talk'); await p.flush(); p.hear(2000, 0, 0.3);
+  assert.match(p.$('hitung').textContent, /four at most/, 'not while he is still talking');
+  p.$('putus').click(); for (let i = 0; i < 12; i += 1) await null;   // no timer, no new request
+  assert.deepEqual([p.root.dataset.s, p.$('status').textContent], ['won', 'You won. He is out of stories.']); assert.match(p.$('hitung').textContent, /You have heard 1\./);
+  // It could not be fetched early: then it is asked for as before.
+  const q = await page({ scores: [card(1, { ending: 'hung_up' }), null, card(2, { ending: 'crocodile_wins' })] });
+  await q.call(); q.server('talk'); q.hear(2000, 0.02, 0.3); q.server('end'); await q.flush(); q.$('putus').click(); await q.flush(); assert.equal(q.root.dataset.s, 'won');
+});
+
 test('without the score the page still calls, and says plainly that the call has ended', async () => {
   const p = await page(); assert.equal(p.$('panggil').textContent, 'Call Kancil');
   await p.call(); p.hear(500, 0.02, 0.3); p.$('putus').click(); await p.flush();

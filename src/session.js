@@ -84,6 +84,8 @@ export class CallSession {
     this.hearsProgress = false;   // Twilio tells us in this call when he starts to speak
     this.partialNoted = false;
     this.kancilBusy = false;      // a reply is on its way or being spoken
+    this.kancilSince = 0;
+    this.overNoted = null;        // the reply for which "he talks over Kancil" is already in the notes
     this.lostTimer = null;
     this.lostWords = 0;
     this.abort = null;
@@ -199,6 +201,11 @@ export class CallSession {
 
   /** From the call page: his microphone is loud right now (server.js, POST /speaking). Only counts while we wait. */
   pageHearsCaller() {
+    if (this.kancilBusy && this.lastReply && this.overNoted !== this.lastReply) {
+      // He talks over Kancil. For the notes: how much sooner the page knows than Twilio.
+      this.overNoted = this.lastReply;
+      this.log('talks_over', { afterMs: this.now() - this.kancilSince });
+    }
     if (!this.held) return;
     this.held.page += 1;
     this._holdFor(Math.min(this.cfg.pageHoldMs, this.held.t0 + this.cfg.pageHoldMaxMs - this.now()));
@@ -260,7 +267,7 @@ export class CallSession {
     const on = msg.value === 'on';
     this.log('speaking', { who: kancil ? 'kancil' : 'caller', on });
     this.hearsProgress = true;
-    if (kancil) this.kancilBusy = on;
+    if (kancil) { this.kancilBusy = on; if (on) this.kancilSince = this.now(); }
     if (!kancil) {
       this.callerStoppedAt = on ? null : this.now();
       if (on) this._goesOn();
@@ -544,6 +551,7 @@ export class CallSession {
   _sent(beat, lead, text) {
     this.lastReply = { beat, lead, text };
     this.kancilBusy = true;
+    this.kancilSince = this.now();
     this.justCut = false;
     if (this.preparing === beat) this.preparing = null;
   }

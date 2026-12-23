@@ -8,7 +8,7 @@
 // - GET /uji/<PAGE_TOKEN>/voice-token  short-lived Voice SDK access token
 // - GET /uji/<PAGE_TOKEN>/score        which stories this browser has heard, how the last call ended
 // - GET /uji/<PAGE_TOKEN>/turns        whose turn it is in this browser's call, as it changes (turns.js)
-// - POST /uji/<PAGE_TOKEN>/speaking    the other way round: this browser hears its caller talking on after a barge-in
+// - POST /uji/<PAGE_TOKEN>/speaking    the other way round: this browser hears its caller talking over Kancil, or on after a barge-in
 // - GET /uji/<DEBUG_TOKEN>/transkrip   owner-only debug transcript (404 if unset)
 // - GET /health                 includes a fingerprint of the running code (build.js)
 //
@@ -186,7 +186,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
   const notes = new CallNotes({ dir: dataDir, keepDays: g.keepNotesDays ?? 0, onWarn: (message) => baseLogger('notes_warning', { message }), ...(g.now ? { now: g.now } : {}) });
   const build = buildId();
   const logger = (event, data = {}) => {
-    if (['call_start', 'speaking', 'partial', 'caller', 'hold', 'kancil', 'interrupt', 'lost_words', 'llm_gate', 'llm_fallback', 'second_opinion', 'call_end', 'twilio_error'].includes(event)) {
+    if (['call_start', 'speaking', 'partial', 'caller', 'hold', 'kancil', 'talks_over', 'interrupt', 'lost_words', 'llm_gate', 'llm_fallback', 'second_opinion', 'call_end', 'twilio_error'].includes(event)) {
       notes.add(event, data);
     }
     if (!g.logTranscripts && (event === 'caller' || event === 'kancil' || event === 'llm_gate') && 'text' in data) {
