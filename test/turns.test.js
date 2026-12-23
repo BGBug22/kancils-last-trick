@@ -81,8 +81,33 @@ test('live call of 18.12 WIB: talked over, he lowers his voice long before Twili
   p.server('cut', 'think'); p.hear(100, HIM, KANCIL); assert.equal(p.root.dataset.s, 'cut'); p.hear(1500, QUIET, 0);
   assert.equal(p.voice.volume, 1); p.server('talk'); p.hear(300, QUIET, KANCIL); assert.equal(p.voice.volume, 1, 'the answer is as loud as ever');
   // Nobody stops him: a second later he is as loud as before, and not all at once.
-  p.hear(4000, 0, KANCIL); p.hear(400, HIM, KANCIL); p.hear(1000, QUIET, KANCIL); const half = p.voice.volume; assert.ok(half > 0.2 && half < 1, String(half)); p.hear(400, QUIET, KANCIL); assert.equal(p.voice.volume, 1);
+  p.hear(4000, 0, KANCIL); p.hear(400, HIM, KANCIL); p.hear(1300, QUIET, KANCIL); const half = p.voice.volume; assert.ok(half > 0.2 && half < 1, String(half)); p.hear(400, QUIET, KANCIL); assert.equal(p.voice.volume, 1);
   assert.equal(p.ringing.volume, 1, 'only his voice');
+});
+
+test('live call of 19.15 WIB: both talk, the readings of the microphone jump about, and he is heard all the same', async () => {
+  const p = await page(); await p.call(); p.hear(800, QUIET, 0); p.server('talk'); p.hear(5000, 0, KANCIL);
+  p.hear(400, (i) => [0.48, 0.44, 0.09, 0.46][i % 4], KANCIL); assert.equal(p.voice.volume, 0.2); assert.ok(p.props['--c'] > 0.3); assert.equal(p.told.length, 1);
+});
+
+test('whenever Kancil goes on after a breath his echo slips through: that is not the caller', async () => {
+  const p = await page(); await p.call(); p.server('talk'); p.hear(3000, 0, KANCIL);
+  for (let i = 0; i < 6; i += 1) { p.hear(200, 0, 0); p.hear(400, 0.4, KANCIL); assert.equal(p.voice.volume, 1); p.hear(1200, 0, KANCIL); assert.equal(p.voice.volume, 1); }
+  // Half a second of his voice gets lost on the way, and in that silence the phone turns up the noise of the room.
+  p.hear(600, 0.3, 0); p.hear(300, 0.3, KANCIL); p.hear(1000, 0, KANCIL); assert.equal(p.voice.volume, 1); assert.equal(p.told.length, 0);
+  // Somebody who keeps talking through such a breath is still talking.
+  p.hear(500, HIM, KANCIL); p.hear(250, HIM, 0); p.hear(300, HIM, KANCIL); assert.equal(p.voice.volume, 0.2);
+});
+
+test('a weak connection is called by its name', async () => {
+  const p = await page(); await p.call(); const tip = () => p.$('saran').textContent; const usual = tip(); assert.match(usual, /^Ask him/);
+  p.line().emit('warning', 'constant-audio-input-level'); assert.equal(tip(), usual, 'he is only quiet');
+  p.line().emit('warning', 'high-jitter'); p.line().emit('warning', 'high-packet-loss'); assert.match(tip(), /connection is weak/); assert.equal(p.root.dataset.line, 'weak');
+  p.line().emit('warning-cleared', 'high-jitter'); assert.match(tip(), /connection is weak/); p.line().emit('warning-cleared', 'high-packet-loss'); assert.equal(tip(), usual); assert.equal(p.root.dataset.line, '');
+  p.line().emit('reconnecting', new Error('x')); assert.match(tip(), /connection is weak/); p.line().emit('reconnected'); assert.equal(tip(), usual);
+  p.line().emit('warning', 'high-rtt'); const old = p.line(); p.$('putus').click(); await p.flush(); assert.equal(tip(), usual, 'nothing is left of it after the call');
+  old.emit('warning', 'low-mos'); assert.equal(tip(), usual);
+  p.$('lang-id').click(); await p.call(); p.line().emit('warning', 'high-rtt'); assert.match(tip(), /Sambunganmu sedang lemah/);
 });
 
 test('his own echo does not make him whisper', async () => {
@@ -91,7 +116,7 @@ test('his own echo does not make him whisper', async () => {
   p.server('done'); p.hear(600, 0, 0); p.hear(900, HIM, 0); p.server('hear', 'think'); p.hear(900, HIM, 0); p.server('talk');
   p.hear(450, HIM, KANCIL); assert.equal(p.voice.volume, 1, 'what is left in the microphone when he answers'); p.hear(2000, 0, KANCIL);
   // A phone that cannot tell the two apart: three times he falls for it, then never again, unless Twilio hears somebody too.
-  const whispers = () => { p.hear(400, HIM, KANCIL); const v = p.voice.volume; p.hear(1600, 0, KANCIL); return v < 1; };
+  const whispers = () => { p.hear(400, HIM, KANCIL); const v = p.voice.volume; p.hear(2000, 0, KANCIL); return v < 1; };
   assert.deepEqual([1, 2, 3, 4, 5].map(whispers), [true, true, true, false, false]);
   p.server('cut'); p.hear(1500, 0, 0); p.server('talk'); p.hear(2000, 0, KANCIL); assert.ok(whispers());
   const room = await page(); await room.call(); room.server('talk'); room.hear(2000, 0, KANCIL); room.server('done'); room.hear(9000, 0.24, 0);

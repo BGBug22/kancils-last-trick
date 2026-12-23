@@ -34,6 +34,7 @@
   #putus { display: none; background: var(--coral); color: #fff; box-shadow: 0 6px 0 #8f2413; }
   #coba-lagi { background: #fff; color: var(--ink); box-shadow: 0 6px 0 #9fc9c6; }
   #saran { max-width: 33em; margin: 20px auto 0; }
+  [data-line=weak] #saran { color: #ffd36b; }
   .catatan { font-size: 15px; opacity: .85; margin: 6px 0 0; }
 
   h2 { margin: 44px 0 0; font-size: 27px; color: #fff; }
@@ -232,6 +233,7 @@
       cannot: 'Could not connect: ',
       mic: 'Microphone permission was denied. Allow microphone access for this page in your browser settings, then call him again.',
       call: 'Call Kancil', again: 'Call him again', hangup: 'Hang up', retry: 'Try again',
+      weak: 'Your connection is weak right now, so his voice may drop out. If he does not answer, say it again.',
       note: 'Kancil is an AI character. Calls are limited to five minutes.',
       stories: 'His eleven stories', none: 'He tells four at most in one call.',
       heard: (n, all) => (n < all ? `You have heard ${n}. He has ${all - n} more for you.` : 'You have heard them all.'),
@@ -255,6 +257,7 @@
       cannot: 'Tidak bisa menyambung: ',
       mic: 'Izin mikrofon ditolak. Izinkan akses mikrofon untuk halaman ini di pengaturan peramban, lalu tekan tombol panggil lagi.',
       call: 'Panggil Kancil', again: 'Panggil lagi', hangup: 'Tutup telepon', retry: 'Coba lagi',
+      weak: 'Sambunganmu sedang lemah, jadi suaranya bisa hilang sebentar. Kalau dia tidak menjawab, ulangi ucapanmu.',
       note: 'Kancil adalah tokoh AI. Panggilan paling lama lima menit.',
       stories: 'Sebelas ceritanya', none: 'Sekali telepon dia bercerita paling banyak empat.',
       heard: (n, all) => (n < all ? `Kamu sudah mendengar ${n}. Masih ada ${all - n} lagi.` : 'Kamu sudah mendengar semuanya.'),
@@ -276,6 +279,8 @@
     picture(key);
   };
   let score = null;
+  // What Twilio's SDK has against the connection right now. A weak one makes Kancil look broken, so the page says it.
+  const weak = new Set();
   const text = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const showStories = () => {
     const t = STR[lang()];
@@ -294,7 +299,8 @@
     document.documentElement.lang = lang();
     document.getElementById('judul').textContent = t.title;
     document.getElementById('intro').textContent = t.intro;
-    document.getElementById('saran').textContent = t.tips;
+    document.getElementById('saran').textContent = t[weak.size ? 'weak' : 'tips'];
+    root.dataset.line = weak.size ? 'weak' : '';
     document.getElementById('catatan').textContent = t.note;
     btnPanggil.textContent = score?.calls ? t.again : t.call;
     btnPutus.textContent = t.hangup;
@@ -411,34 +417,37 @@
   // The SDK reports the loudness of both voices every 50 ms (input = caller, output = Kancil, 0 to 1).
   function watchTurns(thisCall) {
     let kancilAt = 0, beganAt = 0, youAt = 0, floor = 1, loud = 0, shownAt = 0, toldAt = 0;
-    let settled = 0, overAt = 0, volume = 1;
+    let settled = 0, overAt = 0, volume = 1, level = 0;
     thisCall.on('volume', (input, output) => {
       if (call !== thisCall) return;
       const t = Date.now();
+      // One reading covers less than a thousandth of a second. When both talk, it jumps between loud and nothing.
+      level += (input - level) * 0.35;
       // A scrap of sound right after a barge-in is left over from what he was saying. A new start is announced first.
       const fresh = t - cutAt > 600 || (said === 'talk' && saidAt > cutAt);
       if (output > 0.04) {
         if (t - kancilAt > 400 && fresh) beganAt = t;
-        if (t - kancilAt > 800) { settled = t + 600; overAt = 0; } // the phone needs a moment to tell his echo from a caller
+        if (t - kancilAt > 140) settled = t + 450;             // his echo slips through whenever he starts again after a pause
+        if (t - kancilAt > 800) overAt = 0;
         kancilAt = t;
       }
       // He pauses between sentences, so silence alone does not mean that he is done.
       const kancil = t - kancilAt < ({ talk: 1500, done: 300 }[said] ?? 800) || (said === 'talk' && t - saidAt < 1500);
-      if (!kancil) floor = Math.min(input, floor + 0.0015);    // the noise of the room: falls at once, rises slowly
+      if (!kancil) floor = Math.min(level, floor + 0.0015);    // the noise of the room: falls at once, rises slowly
       // Live call of 23 Dec 2026: his voice 0.28 to 0.49, what was left of Kancil's echo 0.21 to 0.23.
-      loud = input > Math.max(0.26, (floor < 1 ? floor : 0) + 0.12) ? loud + 1 : 0;
-      if (loud > 3 && !kancil) youAt = t;
+      loud = level > Math.max(0.26, (floor < 1 ? floor : 0) + 0.12) ? loud + 1 : 0;
+      if (loud > 2 && !kancil) youAt = t;
       if (!kancilAt && !youAt) return;                         // the line is open, nobody has said anything yet
       const since = (at) => (at > beganAt ? t - at : Infinity); // what came before Kancil's present words is over
       const cut = since(cutAt) < 1200;
       // The caller talks over him. Twilio stops Kancil once it has understood a word: 1 to 3 seconds later in live calls
       // (23 Dec 2026). This page hears it at once, so he lowers his voice at once. If Twilio never hears anybody, it was
       // no caller but a noise or an echo; after three such mistakes in a row the page leaves his voice alone.
-      if (loud > 3 && t - kancilAt < 600 && t > settled && (t - overAt < 900 || unsure < 3)) { if (t - overAt >= 900) unsure += 1; overAt = t; }
-      const both = kancil && t - overAt < 900;
-      const want = both ? 0.2 : 1;
+      const hushed = t - overAt < 1200;                        // long enough for the breath in "No, ... I will eat you!"
+      if (loud > 1 && t - kancilAt < 250 && (hushed || (t > settled && unsure < 3))) { if (!hushed) unsure += 1; overAt = t; }
+      const want = kancil && t - overAt < 1200 ? 0.2 : 1;
       if (volume !== want) {
-        volume = both ? Math.max(want, volume - 0.4) : kancil ? Math.min(want, volume + 0.1) : want;
+        volume = want < 1 ? Math.max(want, volume - 0.4) : kancil ? Math.min(want, volume + 0.1) : want;
         for (const el of voices) el.volume = volume;
       }
       // "No, ... I will eat you!" After a barge-in the server waits a moment for the rest. This page hears that rest at
@@ -447,9 +456,9 @@
         toldAt = t;
         fetch(base + '/speaking?identity=' + encodeURIComponent(callerId), { method: 'POST' }).catch(() => {});
       }
-      root.style.setProperty('--r', Math.min(1, input).toFixed(2));
+      root.style.setProperty('--r', Math.min(1, level).toFixed(2));
       root.style.setProperty('--m', Math.min(1, output * 2.6 * volume).toFixed(2));
-      root.style.setProperty('--c', overAt === t || (loud > 3 && (cut || !kancil)) ? Math.min(1, input * 1.8).toFixed(2) : '0');
+      root.style.setProperty('--c', overAt === t || (loud > 2 && (cut || !kancil)) ? Math.min(1, level * 1.8).toFixed(2) : '0');
       const next = cut ? 'cut' : kancil ? 'talk'
         : said === 'think' && saidAt > youAt && since(saidAt) < 6000 ? 'think'
           : since(youAt) < 1500 || (said === 'hear' && since(saidAt) < 5000) ? 'hear' : over ? 'talk' : 'turn';
@@ -496,8 +505,8 @@
         finished = true;
         if (call === thisCall) call = null;
         device = null;
-        feed?.close(); feed = null;
-        setStatus(key, arg);
+        feed?.close(); feed = null; weak.clear();
+        setStatus(key, arg); markLang();
         btnPutus.style.display = 'none';
         btnPanggil.disabled = false;
         lockLang(false);
@@ -530,6 +539,12 @@
         watchTurns(thisCall);
       });
       thisCall.on('disconnect', () => finish('ended'));
+      const connection = (name, bad) => {
+        if (call !== thisCall || /audio/.test(name)) return;   // "constant-audio-...": somebody is quiet, no fault of the line
+        weak[bad ? 'add' : 'delete'](name); markLang();
+      };
+      thisCall.on('warning', (name) => connection(name, true)); thisCall.on('warning-cleared', (name) => connection(name, false));
+      thisCall.on('reconnecting', () => connection('reconnecting', true)); thisCall.on('reconnected', () => connection('reconnecting', false));
       thisCall.on('error', (e) => {
         if (isMicDenied(e)) finish('mic'); else finish('callFail', e.message);
       });

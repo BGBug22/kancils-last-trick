@@ -27,7 +27,7 @@ export const kancilLines = (r) => r.transcript.filter((e) => e.who === 'kancil')
 
 /**
  * The call page's own script against a pretend document, clock, line and server. `hear(ms, input, output)` is what
- * the SDK reports about both voices, `server(word)` what our server passes on from Twilio (src/turns.js), `voice` the
+ * the SDK reports about both voices (input: a number, or a function of the reading's number), `server(word)` what our server passes on from Twilio (src/turns.js), `voice` the
  * audio element that the SDK plays Kancil through.
  */
 export async function page({ scores = [], search = '', feed = true, deaf = false } = {}) {
@@ -52,7 +52,7 @@ export async function page({ scores = [], search = '', feed = true, deaf = false
   vm.runInNewContext([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1], sandbox);
   const flush = async () => { for (let i = 0; i < 30; i += 1) await new Promise((r) => { setImmediate(r); }); };
   await flush();
-  const hear = (ms, input, output) => { for (let i = 0; i < ms / 50; i += 1) { now += 50; line.emit('volume', input, output); } return root.dataset.s; };
+  const hear = (ms, input, output) => { for (let i = 0; i < ms / 50; i += 1) { now += 50; line.emit('volume', typeof input === 'function' ? input(i) : input, output); } return root.dataset.s; };
   const server = (...words) => { for (const data of words) feeds.at(-1).onmessage({ data }); };
   const call = async () => { $('panggil').click(); await flush(); p.voice = new HTMLMediaElement({}); p.ringing = new HTMLMediaElement(null); p.voice.play(); p.ringing.play(); line.emit('accept'); };
   return Object.assign(p, { $, props, root, flush, hear, server, feeds, told, line: () => line, call });
