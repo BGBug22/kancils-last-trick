@@ -2,6 +2,11 @@
 
 A voice-first NPC for [Twilio Conversation Relay](https://www.twilio.com/docs/voice/conversationrelay).
 
+[![Watch the demo: a live call, uncut](https://img.youtube.com/vi/cWBPGgMUZj0/maxresdefault.jpg)](https://youtu.be/cWBPGgMUZj0)
+
+**[Watch the demo (2:56)](https://youtu.be/cWBPGgMUZj0)**: one live call from the first second to the last word, two free questions
+from another call, and a second call in which he remembers the caller.
+
 You are **Mister Crocodile** (Pak Buaya in Indonesian), the crocodile. You have just caught **Kancil**, the mouse-deer trickster of
 Indonesian folklore, by the leg. He has a few minutes and a handful of tricks to talk his way out of
 your jaws. Fall for one and he escapes. Refuse them all and you win. Call again and he remembers how it ended:
@@ -19,9 +24,10 @@ there is no PSTN phone number. See [Honest limits](#honest-limits).
   Speech recognition is Deepgram via Conversation Relay: Flux for English, `nova-3-general` for Indonesian.
 - **Two-beat opening.** Kancil first plays the caught scene and waits for the crocodile to
   speak; only then does the first trick begin. No instant sales pitch.
-- **Answer first, improvised.** In English the language model writes one short sentence that answers
-  what you just said; the story line after it is authored and spoken word for word. A question gets a
-  real answer, and a slow or exhausted model costs a quip, never the story and never a silence.
+- **Answer first.** He answers what you just said before he goes on. In English, short common lines ("No!", "Why?",
+  "You are lying!") get an answer written in advance, without a wait. For a free question the language model writes one
+  short sentence on the spot. The story line after it is authored and spoken word for word. A slow or exhausted
+  model costs a quip, never the story and never a silence.
 - **Joking is not losing.** "I will fight him after dinner" borrows Kancil's words without giving in.
   When the rules think you gave in but you did not say so plainly, the model is asked for a second
   opinion. It has a veto and nothing else: it can save the player, never make him lose.
@@ -59,7 +65,7 @@ flowchart LR
   B <-->|WebSocket: setup / prompt / interrupt| D[Session]
   D --> E[Game engine<br/>deterministic rules]
   D --> F[Persona + director notes<br/>id / en]
-  F --> G[Groq LLM<br/>one short answer per turn]
+  F --> G[Groq LLM<br/>one short answer to a free question]
   G --> I[Gate<br/>checks every sentence]
   I --> D
   G -.->|veto only| E
@@ -69,9 +75,9 @@ flowchart LR
   D -.->|whose turn it is<br/>server-sent events| A
 ```
 
-An English reply is `[one improvised answer] + [authored story line]`. The answer has a budget of 1.5
-seconds and must pass the gate; otherwise an authored answer takes its place. A bare "No." or "Hello."
-gets an authored answer at once, without asking the model.
+An English reply is `[one answer] + [authored story line]`. A bare "No.", "Hello.", "Why?" or "You are lying."
+gets an authored answer at once, without asking the model. A real question, or anything of four words or more, goes to
+the model. Its answer has a budget of 1.5 seconds and must pass the gate; otherwise an authored answer takes its place.
 
 Replies are buffered and sent as a single text token: sentence-by-sentence tokens made the
 synthesized voice drop words mid-reply in live testing.
@@ -246,9 +252,14 @@ Test and intent numbers below were re-run 2026-12-22.
 - **No PSTN phone number.** Judges call from the browser page (Twilio Voice JavaScript SDK
   over WebRTC into Conversation Relay); PSTN behaviour (ringing, withheld caller ID,
   carrier audio) is untested and not part of the entry.
-- **The English reply style has been heard in twelve longer live calls** (23 and 24 Dec 2026, one player; he won seven, lost three
-  and hung up twice). That is enough to find gross faults, and it did (see the barge-in note above), but not to know
+- **The English reply style has been heard in seventeen longer live calls** (23 and 24 Dec 2026, one player; he won nine, lost five
+  and hung up three times). That is enough to find gross faults, and it did (see the barge-in note above), but not to know
   how strangers play.
+- **Most of what he says is written in advance.** In all English calls of those two days he answered 94 times. The
+  model was asked 14 times: eight of its lines were spoken and the gate turned six down, one because Kancil would have told the
+  crocodile to "hold tight". The other 80 times the player had said something short that has a written answer. Ask real
+  questions and you hear more of the model: in the last call three questions got three lines of its own, each
+  written in about 0.3 seconds.
 - **His voice drops out on a weak connection.** In a call over weak Wi-Fi with another app busy on the same line
   (23 Dec 2026, 19.15 WIB) it was gone twice for about half a second, reached the phone up to 0.9 seconds later than at
   best, and his answers took 1.9 seconds on average instead of 1.3. The player could not tell whether the phone or the
@@ -272,7 +283,9 @@ Test and intent numbers below were re-run 2026-12-22.
   use gave 1.2 to 1.6 seconds for four ordinary answers, 2.0 for one (something knocked right after the caller spoke) and
   1.5 after a barge-in; a third gave 1.1 to 1.4 for five ordinary answers and 1.5 to 1.6 after the two times he was
   talked over. That makes 1.34 seconds on average over 19 answers. Three later calls over good Wi-Fi gave 0.5 to 1.0 for
-  five, 0.3 to 1.1 for four and 0.9 to 1.2 for four ordinary answers.
+  five, 0.3 to 1.1 for four and 0.9 to 1.2 for four ordinary answers. In the two calls of the demo video it was 0.5 to 1.4
+  seconds and 1.0 on average over eight answers, all of them written in advance. Three free questions in another call,
+  answered by the model, took 2.0, 1.6 and 1.6 seconds.
 - **Twilio needs a word before it stops him.** He stopped talking 0.8 to 2 seconds after the caller started to cut in,
   but three times only after about 3: a short "No" over his voice had not been enough. The call page can hear the
   caller sooner, so it turns Kancil down until Twilio stops him. Two live calls showed that the SDK's loudness number is
@@ -283,7 +296,8 @@ Test and intent numbers below were re-run 2026-12-22.
   up in a silence: in Kancil's pauses the hum of the room read up to 0.66 on a scale where the caller's words read 0.74
   to 0.80, and the threshold was 0.5. It is 0.72 now. Replayed with the levels of that call, the page notices both
   interruptions and nothing else, also when the hum is made a little louder, except for one hiss near the end. In the next
-  live call (24 Dec, 01.13 WIB) it noticed both interruptions within half a second and nothing else. If Twilio finds no word in what the page took for a voice, it takes something louder
+  live call (24 Dec, 01.13 WIB) it noticed both interruptions within half a second and nothing else, and in the demo video
+  it shows the one interruption after 0.6 seconds. If Twilio finds no word in what the page took for a voice, it takes something louder
   to hush him from then on. Safari on iPhones does not let a page change the volume, so there he stays loud.
 - **The rest of a sentence after a barge-in comes late.** In four calls out of four Kancil had begun to answer the "No."
   when "I will eat you!" arrived. Mostly it was too early to be heard; once 0.2 seconds of his voice slipped out. The call page now reports that
@@ -302,8 +316,8 @@ Test and intent numbers below were re-run 2026-12-22.
   words arrive changed: "I will eat you!" over his voice was understood as "I do ... you." and as "I will help you."
   In one call a word in the caller's own turn, loud and clear in the recording, got no reaction at all: Twilio did not
   even report that he had spoken, and he said it again after five seconds. The call page hears him, so it now tells the
-  server that he speaks in his own turn too, and Kancil asks after 1.8 seconds without a sign from Twilio. That works in
-  a real browser with a pretend Twilio; it has not happened in a live call yet. A cough can earn a "Pardon?" too.
+  server that he speaks in his own turn too, and Kancil asks after 1.8 seconds without a sign from Twilio. It happened
+  again in a live call soon after (24 Dec, 01.53 WIB), and this time he asked. A cough can earn a "Pardon?" too.
 - **Intent detection is keyword based** and will misread sarcasm, long sentences and unusual
   wording (see the jokes above). A refusal always wins over a stray
   "okay", and a question alone never ends the game, by design.
