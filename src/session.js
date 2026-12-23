@@ -38,6 +38,9 @@ const DEFAULTS = {
   // Twilio says that he spoke, but his words never come: ask him to say it again, a few times at most.
   lostWordsMs: 600,
   lostWordsMax: 3,
+  // The call page heard him, but Twilio reports nothing at all, not even that he spoke: the same question, this long after
+  // the page last heard him. His words have never taken more than 1.5 seconds.
+  unheardMs: 1800,
   bcp47: { en: 'en-US', id: 'id-ID' },
   // How a reply is made, per language. "free": the model writes the whole reply (persona.js).
   // "reaction": the model writes one short answer, the story line is authored (reaction.js, English only).
@@ -83,6 +86,7 @@ export class CallSession {
     this.callerStoppedAt = null;  // by Twilio's speaker events
     this.hearsProgress = false;   // Twilio tells us in this call when he starts to speak
     this.partialNoted = false;
+    this.twilioHears = false;     // Twilio has noticed him in this turn, his words are on their way
     this.kancilBusy = false;      // a reply is on its way or being spoken
     this.kancilSince = 0;
     this.overNoted = null;        // the reply for which "he talks over Kancil" is already in the notes
@@ -134,6 +138,7 @@ export class CallSession {
     if (msg.last === false) { this._onPartial(msg); return Promise.resolve(); } // wait for the final transcript
     this._callerActive();
     this.partialNoted = false;
+    this.twilioHears = false;
     if (!String(msg.voicePrompt).trim()) {
       if (this.held) return this.held.done;
       if (this.doubt) return this.doubt.done; // he paused; the answer to his last words is on its way
@@ -199,22 +204,36 @@ export class CallSession {
     this.held.timer = setTimeout(() => this.held?.end(true), ms);
   }
 
-  /** From the call page: his microphone is loud right now (server.js, POST /speaking). Only counts while we wait. */
+  /** From the call page: his microphone is loud right now (server.js, POST /speaking). */
   pageHearsCaller() {
     if (this.kancilBusy && this.lastReply && this.overNoted !== this.lastReply) {
       // He talks over Kancil. For the notes: how much sooner the page knows than Twilio.
       this.overNoted = this.lastReply;
       this.log('talks_over', { afterMs: this.now() - this.kancilSince });
     }
-    if (!this.held) return;
-    this.held.page += 1;
-    this._holdFor(Math.min(this.cfg.pageHoldMs, this.held.t0 + this.cfg.pageHoldMaxMs - this.now()));
+    if (this.held) {
+      this.held.page += 1;
+      this._holdFor(Math.min(this.cfg.pageHoldMs, this.held.t0 + this.cfg.pageHoldMaxMs - this.now()));
+      return;
+    }
+    // Live call, 24 Dec 2026, 01.13 WIB: in his turn he said a word, loud and clear, and Twilio never reported a thing. He
+    // waited five seconds and said it again. Only calls with speaker events tell us whose turn it is.
+    if (!this.cfg.unheardMs || !this.hearsProgress || this.twilioHears || !this._isHisTurn()) return;
+    clearTimeout(this.lostTimer);
+    this.lostTimer = setTimeout(() => this._wordsLost('page'), this.cfg.unheardMs);
+    this.lostTimer.unref?.();
+  }
+
+  /** Kancil is not talking, and nothing that he will say is being prepared. */
+  _isHisTurn() {
+    return !this.kancilBusy && !this.doubt && !(this.preparing && !this.abort?.signal.aborted);
   }
 
   /** A transcript that is still growing. Its words are not used, only that he is speaking. */
   _onPartial(msg) {
     if (!String(msg.voicePrompt).trim()) return;
     this.hearsProgress = true;
+    this.twilioHears = true;
     if (!this.partialNoted) { this.partialNoted = true; this.log('partial', {}); }
     this._goesOn();
   }
@@ -267,8 +286,9 @@ export class CallSession {
     const on = msg.value === 'on';
     this.log('speaking', { who: kancil ? 'kancil' : 'caller', on });
     this.hearsProgress = true;
-    if (kancil) { this.kancilBusy = on; if (on) this.kancilSince = this.now(); }
+    if (kancil) { this.kancilBusy = on; if (on) { this.kancilSince = this.now(); this.twilioHears = false; } }
     if (!kancil) {
+      this.twilioHears = true;
       this.callerStoppedAt = on ? null : this.now();
       if (on) this._goesOn();
       clearTimeout(this.lostTimer);
@@ -284,15 +304,15 @@ export class CallSession {
    * followed, and both of them waited for three seconds. In the sixteen other turns of three calls the words came
    * within 3 ms of "clientSpeaking off".
    */
-  _wordsLost() {
+  _wordsLost(by) {
     this.partialNoted = false;
+    this.twilioHears = false;
     if (this.held) { this.held.end(true); return; } // he had already said something: answer that
-    const replying = this.preparing && !this.abort?.signal.aborted;
-    if (!this.game || this.doubt || replying || this.kancilBusy || this.lostWords >= this.cfg.lostWordsMax) return;
+    if (!this.game || !this._isHisTurn() || this.lostWords >= this.cfg.lostWordsMax) return;
     const beat = this.game.onLostWords();
     if (!beat) return;
     this.lostWords += 1;
-    this.log('lost_words', { count: this.lostWords });
+    this.log('lost_words', { count: this.lostWords, by });
     this._enqueue(beat, this.lang === 'id' ? '(Pak Buaya bilang sesuatu, tapi tidak terdengar jelas.)' : '(Mister Crocodile says something, but the words get lost.)');
   }
 

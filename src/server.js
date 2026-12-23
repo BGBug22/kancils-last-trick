@@ -8,7 +8,7 @@
 // - GET /uji/<PAGE_TOKEN>/voice-token  short-lived Voice SDK access token
 // - GET /uji/<PAGE_TOKEN>/score        which stories this browser has heard, how the last call ended
 // - GET /uji/<PAGE_TOKEN>/turns        whose turn it is in this browser's call, as it changes (turns.js)
-// - POST /uji/<PAGE_TOKEN>/speaking    the other way round: this browser hears its caller talking over Kancil, or on after a barge-in
+// - POST /uji/<PAGE_TOKEN>/speaking    the other way round: this browser hears its caller speak: over Kancil, on after a barge-in, or in his turn
 // - GET /uji/<DEBUG_TOKEN>/transkrip   owner-only debug transcript (404 if unset)
 // - GET /health                 includes a fingerprint of the running code (build.js)
 //

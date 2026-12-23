@@ -204,7 +204,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 Latency numbers are from this development machine on 2026-12-12, text only, Groq free tier.
 Test and intent numbers below were re-run 2026-12-22.
 
-- `npm test`: 263 tests, 263 pass, 0 fail (2026-12-23, from a clean clone; mock LLM, no network,
+- `npm test`: 265 tests, 265 pass, 0 fail (2026-12-23, from a clean clone; mock LLM, no network,
   no Groq key needed). `corpus/` and the transcripts named below are tracked in the repo.
 - Caller-intent classifier (`node scripts/intent-accuracy.js`, re-run 2026-12-22 after the
   choice-B fix). "Before" is the first keyword classifier,
@@ -246,7 +246,7 @@ Test and intent numbers below were re-run 2026-12-22.
 - **No PSTN phone number.** Judges call from the browser page (Twilio Voice JavaScript SDK
   over WebRTC into Conversation Relay); PSTN behaviour (ringing, withheld caller ID,
   carrier audio) is untested and not part of the entry.
-- **The English reply style has been heard in eleven longer live calls** (23 Dec 2026, one player; he won six, lost three
+- **The English reply style has been heard in twelve longer live calls** (23 and 24 Dec 2026, one player; he won seven, lost three
   and hung up twice). That is enough to find gross faults, and it did (see the barge-in note above), but not to know
   how strangers play.
 - **His voice drops out on a weak connection.** In a call over weak Wi-Fi with another app busy on the same line
@@ -271,8 +271,8 @@ Test and intent numbers below were re-run 2026-12-22.
   decision that he has finished. One call per row, so small differences mean nothing. A second call with the setting in
   use gave 1.2 to 1.6 seconds for four ordinary answers, 2.0 for one (something knocked right after the caller spoke) and
   1.5 after a barge-in; a third gave 1.1 to 1.4 for five ordinary answers and 1.5 to 1.6 after the two times he was
-  talked over. That makes 1.34 seconds on average over 19 answers. Two later calls over good Wi-Fi gave 0.5 to 1.0 for
-  five and 0.3 to 1.1 for four ordinary answers.
+  talked over. That makes 1.34 seconds on average over 19 answers. Three later calls over good Wi-Fi gave 0.5 to 1.0 for
+  five, 0.3 to 1.1 for four and 0.9 to 1.2 for four ordinary answers.
 - **Twilio needs a word before it stops him.** He stopped talking 0.8 to 2 seconds after the caller started to cut in,
   but three times only after about 3: a short "No" over his voice had not been enough. The call page can hear the
   caller sooner, so it turns Kancil down until Twilio stops him. Two live calls showed that the SDK's loudness number is
@@ -282,15 +282,15 @@ Test and intent numbers below were re-run 2026-12-22.
   Kancil about nine times for nothing. The threshold came from screen recordings, but the browser turns the microphone
   up in a silence: in Kancil's pauses the hum of the room read up to 0.66 on a scale where the caller's words read 0.74
   to 0.80, and the threshold was 0.5. It is 0.72 now. Replayed with the levels of that call, the page notices both
-  interruptions and nothing else, also when the hum is made a little louder, except for one hiss near the end. That has
-  not been heard in a live call yet. If Twilio finds no word in what the page took for a voice, it takes something louder
+  interruptions and nothing else, also when the hum is made a little louder, except for one hiss near the end. In the next
+  live call (24 Dec, 01.13 WIB) it noticed both interruptions within half a second and nothing else. If Twilio finds no word in what the page took for a voice, it takes something louder
   to hush him from then on. Safari on iPhones does not let a page change the volume, so there he stays loud.
 - **The rest of a sentence after a barge-in comes late.** In four calls out of four Kancil had begun to answer the "No."
   when "I will eat you!" arrived. Mostly it was too early to be heard; once 0.2 seconds of his voice slipped out. The call page now reports that
   the caller is still talking. In the next live call he answered once, after the whole sentence, and nothing slipped out.
   In a later one the hum of the room was reported as talking too, and a plain "No!" was answered only 3.3 seconds after
   Kancil had stopped. With the new threshold our part of that wait goes from 2.95 seconds to 1.0 in a replay with the
-  times of that call.
+  times of that call. In the next live call a plain "No!" was answered 1.4 seconds after he had stopped.
 - **The turn display on the call page used to be a guess from loudness**, and in its first live call it was wrong:
   the phone's own echo made it claim "You cut him off" ten times too often, and it never showed "Your turn". Now it
   goes by what Twilio reports. In the next live call "Your turn" came up within half a second after each of his five
@@ -300,6 +300,10 @@ Test and intent numbers below were re-run 2026-12-22.
   although Twilio reported that the caller had spoken, and three seconds of silence followed. Now Kancil asks again
   after 0.6 seconds. When it happened again in a later live call, "Pardon?" came 1.4 seconds after his last word. Other
   words arrive changed: "I will eat you!" over his voice was understood as "I do ... you." and as "I will help you."
+  In one call a word in the caller's own turn, loud and clear in the recording, got no reaction at all: Twilio did not
+  even report that he had spoken, and he said it again after five seconds. The call page hears him, so it now tells the
+  server that he speaks in his own turn too, and Kancil asks after 1.8 seconds without a sign from Twilio. That works in
+  a real browser with a pretend Twilio; it has not happened in a live call yet. A cough can earn a "Pardon?" too.
 - **Intent detection is keyword based** and will misread sarcasm, long sentences and unusual
   wording (see the jokes above). A refusal always wins over a stray
   "okay", and a question alone never ends the game, by design.

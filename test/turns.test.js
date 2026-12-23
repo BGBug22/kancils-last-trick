@@ -59,10 +59,18 @@ test('live call of 17.24 WIB: the page hears the rest of his sentence long befor
   p.server('hear', 'cut', 'think'); p.hear(100, QUIET, KANCIL); p.hear(300, ECHO, 0); assert.equal(p.told.length, 0, 'what is left of the echo');
   p.hear(900, HIM, 0); assert.equal(p.told.length, 3, 'three times in 0.9 seconds'); assert.equal(p.told[0].url, `/uji/kunci/speaking?identity=${ME}`);
   p.hear(3000, QUIET, 0); assert.equal(p.told.length, 3, 'he is quiet now');
-  p.server('talk'); p.hear(5000, 0, KANCIL); p.server('done'); p.hear(700, QUIET, 0); p.hear(1500, HIM, 0); assert.equal(p.told.length, 3, 'an ordinary answer needs no such help');
+  p.server('talk'); p.hear(5000, 0, KANCIL); p.server('done'); p.hear(700, QUIET, 0); assert.equal(p.told.length, 3);
   // The server cannot be reached: the call goes on as before.
   const alone = await page({ deaf: true }); await alone.call(); alone.hear(800, QUIET, 0); alone.server('talk'); alone.hear(3000, 0, KANCIL); alone.server('cut');
   assert.equal(alone.hear(900, HIM, 0), 'cut'); await alone.flush(); assert.ok(alone.told.length); assert.equal(alone.hear(700, HIM, 0), 'hear');
+});
+
+test('live call of 01.13 WIB, 24 Dec: the server also learns that he speaks in his own turn, in case Twilio misses it', async () => {
+  const p = await page(); await p.call(); p.server('talk'); p.hear(9000, 0, KANCIL); p.server('done'); p.hear(900, 0, 0);
+  p.hear(1500, ROOM, 0); p.hear(150, HIM, 0); p.hear(600, 0, 0); assert.equal(p.told.length, 0, 'neither the room nor a knock');
+  p.hear(500, HIM, 0); p.hear(3000, ROOM, 0); assert.equal(p.told.length, 1, '"Why?" takes half a second'); p.hear(2000, HIM, 0); assert.equal(p.told.length, 7);
+  // The SDK's number takes a breath for a word.
+  const old = await page({ ears: false }); await old.call(); old.server('talk'); old.hear(3000, 0, KANCIL); old.server('done'); old.hear(900, 0, 0); old.hear(1500, HIM, 0); assert.equal(old.told.length, 0);
 });
 
 test('live call of 17.24 WIB: a scrap of his voice after a barge-in is not Kancil talking again', async () => {
@@ -113,7 +121,7 @@ test('whenever Kancil starts, something else than a new voice may still be in th
   const p = await page(); await p.call(); p.server('talk'); p.hear(3000, 0, KANCIL);
   for (let i = 0; i < 6; i += 1) { p.hear(200, 0, 0); p.hear(400, HIM, KANCIL); assert.equal(p.voice.volume, 1, 'his own echo after a breath'); p.hear(1200, 0, KANCIL); assert.equal(p.voice.volume, 1); }
   // Live call of 22.47 WIB: he answered 0.3 seconds after the caller's last word, and that word was still ringing.
-  p.server('done'); p.hear(900, 0, 0); p.hear(1000, HIM, 0); p.server('hear', 'think', 'talk'); p.hear(350, HIM, KANCIL); p.hear(1500, 0, KANCIL); assert.equal(p.voice.volume, 1); assert.equal(p.told.length, 0);
+  p.server('done'); p.hear(900, 0, 0); p.hear(1000, HIM, 0); p.server('hear', 'think', 'talk'); const n = p.told.length; p.hear(350, HIM, KANCIL); p.hear(1500, 0, KANCIL); assert.equal(p.voice.volume, 1); assert.equal(p.told.length, n);
   // Somebody who keeps talking is heard, whether Kancil starts to answer or only took a breath.
   p.server('done'); p.hear(900, 0, 0); p.hear(1000, HIM, 0); p.server('hear', 'think', 'talk'); p.hear(700, HIM, KANCIL); assert.equal(p.voice.volume, 0.3);
   p.server('cut', 'think'); p.hear(1500, 0, 0); p.server('talk'); p.hear(3000, 0, KANCIL); assert.equal(p.voice.volume, 1); p.hear(250, HIM, 0); p.hear(100, HIM, KANCIL); assert.equal(p.voice.volume, 0.3);

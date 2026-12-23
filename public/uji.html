@@ -486,8 +486,9 @@
       const cut = since(cutAt) < 1200 || (kancil && volume < 0.2);
 
       // "No, ... I will eat you!" After a barge-in the server waits a moment for the rest. This page hears that rest at
-      // once, speech-to-text reports it up to 1.7 seconds later, so tell the server.
-      if ((overAt === t || (loud > 1 && since(cutAt) < 4000)) && t - toldAt > 300) {
+      // once, speech-to-text reports it up to 1.7 seconds later, so tell the server. Tell it also when he speaks in his own
+      // turn: if Twilio misses that altogether, Kancil can ask him to say it again.
+      if ((overAt === t || (loud > 1 && since(cutAt) < 4000) || (loud > 3 && voice !== null && !kancil)) && t - toldAt > 300) {
         toldAt = t;
         fetch(base + '/speaking?identity=' + encodeURIComponent(callerId), { method: 'POST' }).catch(() => {});
       }

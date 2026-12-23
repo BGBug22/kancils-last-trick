@@ -13,7 +13,7 @@ function call({ lang = 'en', config = {}, llm } = {}) {
   const memory = { get: () => ({ calls: 1, crocWins: 0, kancilEscapes: 0, failedTricks: [], fellFor: [] }), keyFor: () => 'x', recordCall: () => {} };
   const s = new CallSession({ send: (m) => sent.push(m), memory, log: (event, data) => logs.push({ event, ...data }),
     llm: llm ?? { name: 'fake', async *stream(o) { yield lang === 'id' ? scriptedLine(o.beat) : 'My knees are very bony.'; } },
-    config: { defaultLang: lang, replyStyle: { en: 'reaction', id: 'free' }, idleNudgeMs: 0, endDelayMsPerChar: 0, cutInHoldMs: 30, holdMaxMs: 5000, lostWordsMs: 25, ...config } });
+    config: { defaultLang: lang, replyStyle: { en: 'reaction', id: 'free' }, idleNudgeMs: 0, endDelayMsPerChar: 0, cutInHoldMs: 30, holdMaxMs: 5000, lostWordsMs: 25, unheardMs: 60, ...config } });
   const speaking = (who, on) => s.handle({ type: 'info', name: who === 'kancil' ? 'agentSpeaking' : 'clientSpeaking', value: on ? 'on' : 'off' });
   const c = {
     s, logs, speaking,
@@ -58,6 +58,25 @@ test('he does not ask while he is talking or about to, nor for ever, nor after t
   await c.s.handle({ type: 'dtmf', digit: '1' }); assert.ok(c.s.game.ended); const n = c.texts().length;
   await c.noise(); await wait(40); assert.equal(c.texts().length, n); await c.noise(); c.s.close(); await wait(40); assert.equal(c.texts().length, n);
   const off = call({ config: { lostWordsMs: 0 } }); await off.start(); await off.kancil(); await off.noise(); await wait(40); assert.equal(off.count('lost_words'), 0); off.s.close();
+});
+
+test('live call of 01.13 WIB, 24 Dec: the page heard a word in his turn, Twilio reported nothing, and Kancil asks', async () => {
+  const c = call(); const page = () => c.s.pageHearsCaller(); const pardons = () => c.beats().filter((b) => b === 'pardon').length;
+  await c.start(); await c.speaking('kancil', true); page(); await wait(90); assert.equal(pardons(), 0, 'Kancil is talking'); await c.speaking('kancil', false);
+  await c.say('Hello.'); page(); await wait(90); assert.equal(pardons(), 0, 'the end of his "Hello." reached us after his words'); await c.kancil();
+  const story = c.s.game.trick.id; page(); await wait(40); page(); await wait(40); assert.equal(pardons(), 0, 'he is still speaking'); await wait(60);
+  assert.equal(c.beats().at(-1), 'pardon'); assert.equal(c.s.game.trick.id, story); assert.deepEqual(c.logs.filter((l) => l.event === 'lost_words').map((l) => l.by), ['page']); await c.kancil();
+  // Words that do come are never asked for, however long the sentence is and whatever Twilio reports first.
+  page(); await wait(40); await c.s.handle({ type: 'prompt', voicePrompt: 'Wh', last: false }); page(); await wait(90); await c.say('Why?'); await wait(90); await c.kancil();
+  page(); await wait(40); await c.speaking('caller', true); page(); await wait(90); await c.speaking('caller', false); await c.s.handle({ type: 'prompt', voicePrompt: 'You are lying.', last: true }); await wait(90); await c.kancil();
+  page(); await wait(40); await c.say('No.'); await wait(90); assert.equal(pardons(), 1); await c.kancil();
+  // Twilio noticed him and lost the words: that question comes sooner, and only once.
+  page(); await c.noise(); page(); await wait(45); assert.equal(pardons(), 2); await wait(90); assert.equal(pardons(), 2); await c.kancil();
+  for (let i = 0; i < 4; i += 1) { page(); await wait(80); await c.kancil(); } assert.equal(pardons(), 3, 'not for ever');
+  page(); c.s.close(); const n = c.texts().length; await wait(90); assert.equal(c.texts().length, n);
+  // An Indonesian call does not tell us whose turn it is.
+  const id = call({ lang: 'id' }); await id.start(); id.s.pageHearsCaller(); await wait(90); assert.equal(id.count('lost_words'), 0); id.s.close();
+  const off = call({ config: { unheardMs: 0 } }); await off.start(); await off.kancil(); off.s.pageHearsCaller(); await wait(90); assert.equal(off.count('lost_words'), 0); off.s.close();
 });
 
 test('a slow answer from the model is not talked over with "Pardon?"', async () => {
