@@ -230,7 +230,8 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
     const url = new URL(req.url, 'http://localhost');
     try {
       if (path === '/health') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        // Readable from anywhere: the static door page (docs/index.html) waits here until a sleeping server is awake.
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({ ok: true, build, llm: llm.name, calls: sessions.size, killed: limiter.killed }));
         return;
       }

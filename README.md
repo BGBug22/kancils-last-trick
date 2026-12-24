@@ -55,7 +55,7 @@ there is no PSTN phone number. See [Honest limits](#honest-limits).
   heard. The ones you have not heard stay a question mark.
 - **Guarded call page.** The browser call page sits behind a secret path token, TwiML
   requests are signature-checked, and calls are capped (3 concurrent, 5 minutes,
-  6 per caller per hour, 20 per hour and 25 per day across all callers, kill switch;
+  by default 6 per caller per hour, 20 per hour and 25 per day across all callers, kill switch;
   refused callers hear a spoken busy/limit message in their chosen language).
 
 ## Architecture
@@ -100,6 +100,7 @@ synthesized voice drop words mid-reply in live testing.
 | Gate | `src/gate.js` | Drops sentences that are cut off, give the trick away, name the wrong winner, echo the caller or leave the role. |
 | Second opinion | `src/referee.js` | One yes-or-no question before a player loses over a joke. Veto only. |
 | Call page | `public/uji.html`, `src/score.js`, `src/turns.js` | One file: drawings, texts in two languages, the call itself. Works without the score and without the turn feed. |
+| Door page | `docs/index.html` | The judges come in here (GitHub Pages). It waits until the game server is awake, then opens the call page. |
 | Call notes | `src/notes.js` | What was heard and answered, for the owner only. In memory unless `KEEP_NOTES_DAYS` is set. |
 | Build fingerprint | `src/build.js` | `GET /health` shows which code is running; compare it with `npm run build-id`. |
 | Speech clean-up | `src/speech.js` | Strips markdown, emoji and stage directions, splits the stream into sentences. |
@@ -218,7 +219,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 Latency numbers are from this development machine on 2026-12-12, text only, Groq free tier.
 Test and intent numbers below were re-run 2026-12-22.
 
-- `npm test`: 287 tests, 287 pass, 0 fail (2026-12-24, from a clean clone; mock LLM, no network,
+- `npm test`: 290 tests, 290 pass, 0 fail (2026-12-24, from a clean clone; mock LLM, no network,
   no Groq key needed). `corpus/` and the transcripts named below are tracked in the repo.
 - Caller-intent classifier (`node scripts/intent-accuracy.js`, re-run 2026-12-22 after the
   choice-B fix). "Before" is the first keyword classifier,
@@ -359,6 +360,11 @@ Test and intent numbers below were re-run 2026-12-22.
   "okay", and a question alone never ends the game, by design.
 - **Memory is one JSON file** written synchronously. Fine for a demo, not for many simultaneous calls.
   The live host keeps it on a persistent volume: on 24 Dec 2026 Kancil still knew a caller after a redeploy.
+- **The free host naps.** It puts an idle server to sleep, and its documentation warns that the request that wakes it
+  may come back as a 502. That would be the first thing a judge sees. So the link for the judges leads to a static page
+  that waits for `GET /health` and only then opens the call page, and a call page that was left open waits as well before
+  it places a call. Both are tested here against a make-believe host that sleeps and fails. On the live host, after
+  eleven idle minutes on 24 Dec 2026, the first answer took 1.8 seconds instead of 0.5 and there was no error.
 - **Groq free-tier limits are real.** A hundred requests a day and ten a minute per model, three models.
   The seven-turn test call `sim/scripts/live-en.json` used to cost seven requests and now costs two. When the
   quota is gone, authored answers take over and the call goes on.

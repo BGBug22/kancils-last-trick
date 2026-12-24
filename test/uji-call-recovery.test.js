@@ -14,14 +14,14 @@ class El {
   addEventListener(ev,fn){(this.listeners[ev]??=[]).push(fn);}
   click(){ if(this.disabled)return; this.onclick?.(); for(const fn of this.listeners.click??[])fn(); }
 }
-async function loadPage(search=''){
+async function loadPage(search='',token=async()=>({ok:true,json:async()=>({token:'fake'})})){
   const els={}; for(const id of ['status','panggil','putus','coba-lagi','lang-id','lang-en','judul','intro','catatan'])els[id]=new El(id);
   const calls=[]; const devices=[]; const connectParams=[];
   class FakeCall{constructor(){this.handlers={};}on(ev,fn){this.handlers[ev]=fn;}emit(ev,arg){this.handlers[ev]?.(arg);}disconnect(){this.emit('disconnect');}}
   class FakeDevice{constructor(){this.handlers={};this.destroyed=false;devices.push(this);}on(ev,fn){this.handlers[ev]=fn;}emit(ev,arg){this.handlers[ev]?.(arg);}async register(){}async connect(opts){connectParams.push(opts.params.lang);const c=new FakeCall();calls.push(c);return c;}destroy(){this.destroyed=true;}updateToken(){}}
-  const sandbox={console,URLSearchParams,setTimeout,clearTimeout,location:{pathname:'/uji/test-token',search},document:{getElementById:id=>els[id]??=new El(id),documentElement:{lang:'',dataset:{},style:{setProperty(){}}},write(){}},fetch:async url=>url==='/health'?{ok:true,json:async()=>({ok:true})}:{ok:true,json:async()=>({token:'fake'})},localStorage:{getItem:()=>null,setItem:()=>{}},crypto:{getRandomValues:a=>a.fill(7)},Twilio:{Device:FakeDevice}};
+  const sandbox={console,URLSearchParams,setTimeout:(f)=>setImmediate(f),clearTimeout,location:{pathname:'/uji/test-token',search},document:{getElementById:id=>els[id]??=new El(id),documentElement:{lang:'',dataset:{},style:{setProperty(){}}},write(){}},fetch:async url=>url==='/health'?{ok:true,json:async()=>({ok:true})}:url.includes('/voice-token')?token():{ok:false,status:404},localStorage:{getItem:()=>null,setItem:()=>{}},crypto:{getRandomValues:a=>a.fill(7)},Twilio:{Device:FakeDevice}};
   vm.createContext(sandbox); vm.runInContext(mainScript,sandbox);
-  const flush=async()=>{for(let i=0;i<10;i++)await new Promise(r=>setImmediate(r));};
+  const flush=async()=>{for(let i=0;i<60;i++)await new Promise(r=>setImmediate(r));};
   await flush(); return {els,calls,devices,connectParams,flush};
 }
 function assertRecovered(p){
@@ -59,4 +59,22 @@ test('call recovery: error then late disconnect does not break a new call',async
   assert.equal(p.els.putus.style.display,'inline-block');
   assert.equal(p.devices[1].destroyed,false);
   p.calls[1].emit('disconnect'); await p.flush(); assertRecovered(p);
+});
+// The free host puts an idle server to sleep, and the request that wakes it can come back as a 502.
+const nap=(errors,seen,p)=>{let n=0;return async()=>{seen.push(p.now?.els.status.textContent);if(n++<errors)return errors===Infinity&&n%2?Promise.reject(new TypeError('Failed to fetch')):{ok:false,status:502};return{ok:true,json:async()=>({token:'fake'})};};};
+test('sleeping server: a call placed from a page left open waits for it instead of failing',async()=>{
+  const seen=[],box={}; const p=box.now=await loadPage('',nap(3,seen,box)); p.els.panggil.click(); await p.flush();
+  assert.deepEqual(seen,['Connecting...','Waking Kancil up...','Waking Kancil up...','Waking Kancil up...']);
+  assert.equal(p.els.status.textContent,'Connecting...'); assert.deepEqual(p.connectParams,['en']);
+  p.calls[0].emit('accept'); assert.equal(p.els.putus.style.display,'inline-block');
+});
+test('sleeping server: one that never wakes up ends in a plain sentence, in both languages, and the button works again',async()=>{
+  for(const [search,sentence] of [['','Could not connect: the server does not answer. Please try again in a minute.'],['?lang=id','Tidak bisa menyambung: servernya tidak menjawab. Coba lagi sebentar lagi.']]){
+    const seen=[],box={}; const p=box.now=await loadPage(search,nap(Infinity,seen,box)); p.els.panggil.click(); await p.flush();
+    assert.equal(seen.length,10); assert.equal(p.els.status.textContent,sentence); assert.equal(p.calls.length,0); assertRecovered(p);
+  }
+});
+test('a refusal is not a nap: 404 is reported at once',async()=>{
+  let asked=0; const p=await loadPage('',async()=>{asked++;return{ok:false,status:404};}); p.els.panggil.click(); await p.flush();
+  assert.equal(asked,1); assert.equal(p.els.status.textContent,'Could not connect: (404)'); assertRecovered(p);
 });

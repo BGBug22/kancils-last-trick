@@ -1,0 +1,223 @@
+<!doctype html>
+<!-- The door to the call page. The game server naps when nobody calls, and the first request to a napping server can
+     come back as an error. This page never sleeps: it waits until the server answers, then opens the call page. The key
+     of the judges is the part after "#", which browsers do not send to this host. -->
+<html lang="en" data-s="idle">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Kancil's Last Trick</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='4 6 40 40'%3E%3Cpath d='M14 23C4 21 2 13 5 10c8 1 13 6 14 11zM34 23c10-2 12-10 9-13-8 1-13 6-14 11z' fill='%23a9592a'/%3E%3Ccircle cx='24' cy='30' r='14' fill='%23c06c35'/%3E%3Cpath d='M12 33c2-6 22-6 24 0 0 8-6 11-12 11s-12-3-12-11z' fill='%23ffeacb'/%3E%3Cellipse cx='18.5' cy='28' rx='2.6' ry='3.6'/%3E%3Cellipse cx='29.5' cy='28' rx='2.6' ry='3.6'/%3E%3Cpath d='M21 33h6l-3 3z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Bagel+Fat+One&display=swap">
+<style>
+  :root { --sky: #7fd0f2; --river: #0f7c7a; --deep: #0a5c60; --ink: #1b2a5e; --mango: #ffb52e; --coral: #d5432b; --foam: #e6faf5; --leaf: #86cf5f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--deep); color: var(--foam); font: 17px/1.5 Andika, "Segoe UI", system-ui, sans-serif; text-align: center; overflow-x: hidden; }
+  h1, h2, #status, button { font-family: "Bagel Fat One", "Arial Rounded MT Bold", system-ui, sans-serif; font-weight: 400; }
+  button { border: 0; cursor: pointer; -webkit-user-select: none; user-select: none; }
+  button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
+
+  header { background: var(--sky); color: var(--ink); padding: 14px 18px 0; }
+  .bahasa { display: inline-flex; padding: 3px; border-radius: 99px; background: rgba(255, 255, 255, .5); }
+  .bahasa button { min-height: 40px; padding: 0 18px; border-radius: 99px; font-size: 16px; color: var(--ink); background: none; }
+  .bahasa button.on { background: var(--ink); color: #fff; }
+  .bahasa button:disabled { cursor: default; opacity: .75; }
+  h1 { margin: 10px 0 2px; font-size: clamp(29px, 9vw, 60px); line-height: 1.02; }
+  #intro { max-width: 34em; margin: 0 auto; }
+
+  #scene { display: block; width: 100%; height: min(77vw, 46vh, 470px); min-height: 250px; background: var(--sky); }
+  main { padding: 2px 18px 40px; background: linear-gradient(var(--river), var(--deep) 460px); }
+  #status { min-height: 1.3em; margin: 0 auto 14px; max-width: 24em; font-size: clamp(22px, 5.6vw, 30px); line-height: 1.25; color: #fff; }
+  .besar { min-height: 64px; padding: 0 38px 4px; border-radius: 99px; font-size: 25px; }
+  .besar:active { transform: translateY(5px); box-shadow: none; }
+  #panggil { background: var(--mango); color: var(--ink); box-shadow: 0 6px 0 #c98208; }
+  #panggil:disabled { background: #7fb9b4; color: #0b4a4c; box-shadow: none; cursor: wait; }
+  html:is([data-s=open], [data-s=talk], [data-s=cut], [data-s=turn], [data-s=hear], [data-s=think]) #panggil { display: none; }
+  #putus { display: none; background: var(--coral); color: #fff; box-shadow: 0 6px 0 #8f2413; }
+  #coba-lagi { background: #fff; color: var(--ink); box-shadow: 0 6px 0 #9fc9c6; }
+  #saran { max-width: 33em; margin: 20px auto 0; }
+  [data-line=weak] #saran { color: #ffd36b; }
+  .catatan { font-size: 15px; opacity: .85; margin: 6px 0 0; }
+
+  h2 { margin: 44px 0 0; font-size: 27px; color: #fff; }
+  #hitung { margin: 2px 0 22px; }
+  #cerita { list-style: none; margin: 0 auto; padding: 0; max-width: 760px; display: flex; flex-wrap: wrap; justify-content: center; gap: 20px 4px; }
+  #cerita li { width: 104px; font-size: 15px; line-height: 1.25; }
+  #cerita .daun { position: relative; display: block; width: 100px; height: 74px; margin: 0 auto 6px; }
+  #cerita .daun svg { position: absolute; left: 0; bottom: 0; width: 100px; height: 62px; fill: #2c9c81; }
+  #cerita .daun svg + svg { left: 24px; bottom: 19px; width: 52px; height: 52px; }
+  #cerita .daun b { position: absolute; inset: 24px 0 0; font: 30px "Bagel Fat One", system-ui, sans-serif; color: #0c6a66; }
+  #cerita .caught .daun svg:first-child { fill: var(--leaf); }
+  #cerita .fooled .daun svg:first-child { fill: var(--mango); }
+  #cerita small { display: block; font-size: 14px; opacity: .85; }
+
+  /* The scene. --m and --c are the loudness of Kancil and of the caller, --r is all that the microphone hears, 0 to 1. */
+  #k, #head, #ear-l, #ear-r, #arm-l, #arm-r, #brows, #eyes, #croc-top, #mouth { transform-box: fill-box; transition: transform .22s cubic-bezier(.3, 1.5, .5, 1); }
+  #mouth { transform-origin: 50% 0; transform: scaleY(calc(.24 + var(--m, 0) * .95)); transition-duration: .07s; }
+  #head { transform-origin: 50% 88%; transform: rotate(calc(var(--m, 0) * 4deg)); }
+  #arm-r { transform-origin: 0 100%; transform: rotate(calc(var(--m, 0) * -16deg)); }
+  #arm-l { transform-origin: 100% 40%; transform: rotate(calc(var(--m, 0) * 11deg)); }
+  #ripples path { transform-box: fill-box; transform-origin: 50% 50%; transform: scaleY(calc(1 + var(--r, 0) * 5)); transition: transform .09s linear; }
+  #croc-top { transform-origin: 8% 90%; transform: rotate(calc(var(--c, 0) * -7deg)); }
+  #ear-l { transform-origin: 88% 96%; } #ear-r { transform-origin: 12% 96%; }
+  #leg-out, #flag, #frown, #sweat, #dots, #blink { visibility: hidden; }
+  #blink { animation: blink 5.2s step-end infinite; }
+  @keyframes blink { 0%, 100% { visibility: hidden; } 96.5% { visibility: visible; } 99% { visibility: hidden; } }
+  [data-s=hear] #ear-l { transform: rotate(12deg); } [data-s=hear] #ear-r { transform: rotate(-12deg); }
+  :is([data-s=cut], [data-s=lost]) #lids { visibility: hidden; }
+  [data-s=cut] #brows { transform: translateY(-6px); } [data-s=cut] #sweat { visibility: visible; }
+  [data-s=cut] #ear-l { transform: rotate(-20deg); } [data-s=cut] #ear-r { transform: rotate(20deg); }
+  [data-s=think] #eyes { transform: translate(-2px, -3px); }
+  [data-s=think] #dots { visibility: visible; } [data-s=think] #dots circle { animation: dot .9s infinite alternate; } #dots circle:nth-child(2) { animation-delay: .2s !important; } #dots circle:nth-child(3) { animation-delay: .4s !important; }
+  @keyframes dot { from { opacity: .35; } to { opacity: 1; } }
+  [data-s=won] :is(#flag, #frown) { visibility: visible; } [data-s=won] :is(#mouth, #smile, #fang) { visibility: hidden; }
+  [data-s=won] #ear-l { transform: rotate(-58deg); } [data-s=won] #ear-r { transform: rotate(58deg); } [data-s=won] #head { transform: rotate(-5deg) translateY(4px); }
+  [data-s=lost] #k { transform: translate(38px, 35px) scale(.72); } [data-s=lost] #leg-in { visibility: hidden; } [data-s=lost] #leg-out { visibility: visible; }
+  [data-s=lost] #mouth { transform: scaleY(1); } [data-s=lost] #croc-top { transform: rotate(-9deg); } [data-s=lost] .croc-lid { visibility: hidden; }
+  @media (prefers-reduced-motion: reduce) { #blink, #dots circle { animation: none !important; } #k, #head, #ear-l, #ear-r, #arm-l, #arm-r, #croc-top { transition: none; } #ripples path { transform: none; } }
+
+  /* He is asleep until the server answers. */
+  html:not([data-awake]) #blink { visibility: visible; animation: none; } html:not([data-awake]) :is(#mouth, #brows) { visibility: hidden; }
+  html:not([data-awake]) #head { transform: rotate(5deg) translateY(3px); }
+  main { background: linear-gradient(var(--river), var(--deep)); }
+  #demo { display: inline-block; margin: 18px 0 0; padding: 15px 30px 0; font-size: clamp(21px, 6.4vw, 25px); white-space: nowrap; background: var(--mango); color: var(--ink); box-shadow: 0 6px 0 #c98208; font-family: "Bagel Fat One", "Arial Rounded MT Bold", system-ui, sans-serif; text-decoration: none; }
+  #demo[hidden], #code[hidden] { display: none; } #demo:focus-visible { outline: 4px solid #fff; outline-offset: 3px; } #code { margin-top: 24px; } #code a { color: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="judul">Kancil's Last Trick</h1>
+  <p id="intro">You are the crocodile, and you have him by the leg. He will say anything to make you let go.</p>
+</header>
+<svg id="scene" viewBox="0 4 400 306" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd0f2"/><stop offset=".62" stop-color="#c9eefa"/><stop offset="1" stop-color="#fff3cf"/></linearGradient>
+  <linearGradient id="river" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#45c9bb"/><stop offset="1" stop-color="#0f7c7a"/></linearGradient>
+  <linearGradient id="peak" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fb1cf"/><stop offset="1" stop-color="#b7e0e2"/></linearGradient>
+  <linearGradient id="deep" x1="0" y1="264" x2="0" y2="308" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2bb0a5"/><stop offset="1" stop-color="#0f7c7a"/></linearGradient>
+  <path id="cloud" d="M10,40C-8,40-8,18 10,18C10,2 34,-4 42,10C50,-10 84,-8 84,14C100,8 114,22 104,34C112,44 96,52 88,44C80,54 60,52 56,44C46,54 24,52 22,42C18,44 14,42 10,40Z"/>
+  <pattern id="kawung" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="#27357f"/><circle cx="4.5" cy="4.5" r="1.9" fill="#f6d27a"/><circle cx="0" cy="0" r="1" fill="#8fa2e6"/><circle cx="9" cy="0" r="1" fill="#8fa2e6"/><circle cx="0" cy="9" r="1" fill="#8fa2e6"/><circle cx="9" cy="9" r="1" fill="#8fa2e6"/></pattern>
+</defs>
+<rect x="-1200" y="4" width="2800" height="256" fill="url(#sky)"/>
+<circle cx="140" cy="50" r="32" fill="#fff6cf" opacity=".6"/><circle cx="140" cy="50" r="21" fill="#ffd34f"/>
+<!-- awan mega mendung -->
+<g stroke-linejoin="round">
+  <g transform="translate(8 44) scale(.74)"><use href="#cloud" stroke="#fff" stroke-width="17" fill="#fff"/><use href="#cloud" stroke="#cfeafb" stroke-width="10.5" fill="#cfeafb"/><use href="#cloud" stroke="#93cdee" stroke-width="4.5" fill="#5fa9dc"/><use href="#cloud" transform="translate(13 8) scale(.72)" stroke="#5fa9dc" stroke-width="0" fill="#3f86c6"/></g>
+  <g transform="translate(-196 38) scale(1.15)"><use href="#cloud" stroke="#fff" stroke-width="17" fill="#fff"/><use href="#cloud" stroke="#cfeafb" stroke-width="10.5" fill="#cfeafb"/><use href="#cloud" stroke="#93cdee" stroke-width="4.5" fill="#5fa9dc"/><use href="#cloud" transform="translate(13 8) scale(.72)" stroke="#5fa9dc" stroke-width="0" fill="#3f86c6"/></g>
+  <g transform="translate(520 46) scale(1.3)"><use href="#cloud" stroke="#fff" stroke-width="17" fill="#fff"/><use href="#cloud" stroke="#cfeafb" stroke-width="10.5" fill="#cfeafb"/><use href="#cloud" stroke="#93cdee" stroke-width="4.5" fill="#5fa9dc"/><use href="#cloud" transform="translate(13 8) scale(.72)" stroke="#5fa9dc" stroke-width="0" fill="#3f86c6"/></g>
+</g>
+<!-- gunung -->
+<path d="M-70,262C40,226 104,150 138,98Q150,86 166,97C206,152 268,226 392,262Z" fill="url(#peak)"/>
+<path d="M137,99Q150,90 167,98Q152,106 137,99Z" fill="#4f8fb3"/>
+<g fill="none" stroke="#5c9fc0" stroke-width="3" stroke-linecap="round" opacity=".6"><path d="M142,112C134,140 116,170 92,200"/><path d="M152,114C150,146 146,176 136,206"/><path d="M162,112C172,142 188,172 212,202"/></g>
+<path d="M-900,262C-760,200 -690,150 -640,128Q-630,122 -618,130C-560,170 -480,232 -330,262Z M700,262C800,214 850,176 890,150Q902,142 914,151C980,200 1050,240 1180,262Z" fill="#a9d9e2"/>
+<!-- sawah bertingkat -->
+<g>
+  <path d="M168,262C214,214 268,200 330,196S470,176 560,186S900,190 1300,176V262Z" fill="#b6de78"/>
+  <path d="M196,262C240,226 290,214 350,212S520,196 640,206S960,212 1300,200V262Z" fill="#8fcb5e"/>
+  <path d="M226,262C270,238 320,230 380,229S560,216 700,226S1000,232 1300,222V262Z" fill="#6cb54c"/>
+  <path d="M-1200,262V196C-900,176 -500,206 -260,196S-60,214 60,262Z" fill="#a5d66d"/>
+  <path d="M-1200,262V222C-900,204 -520,228 -280,220S-90,232 6,262Z" fill="#78bf52"/>
+</g>
+<!-- pohon kelapa -->
+<g id="palms"><g transform="translate(462 146) scale(1.15)"><g fill="none" stroke-linecap="round"><path d="M-6,82Q-12,38 0,0" stroke="#9a6a3c" stroke-width="7"/><g stroke="#3f9c4b" stroke-width="7"><path d="M0,0Q-24,-18 -44,2"/><path d="M0,0Q-20,-36 -42,-28"/><path d="M0,0Q2,-36 -12,-50"/><path d="M0,0Q20,-30 40,-24"/><path d="M0,0Q28,-14 44,8"/></g><circle cx="-4" cy="4" r="5" fill="#8a5a2e"/><circle cx="5" cy="6" r="5" fill="#8a5a2e"/></g></g><g transform="translate(540 160) scale(0.95)"><g fill="none" stroke-linecap="round"><path d="M-6,82Q-12,38 0,0" stroke="#9a6a3c" stroke-width="7"/><g stroke="#3f9c4b" stroke-width="7"><path d="M0,0Q-24,-18 -44,2"/><path d="M0,0Q-20,-36 -42,-28"/><path d="M0,0Q2,-36 -12,-50"/><path d="M0,0Q20,-30 40,-24"/><path d="M0,0Q28,-14 44,8"/></g><circle cx="-4" cy="4" r="5" fill="#8a5a2e"/><circle cx="5" cy="6" r="5" fill="#8a5a2e"/></g></g><g transform="translate(-72 150) scale(1.05)"><g fill="none" stroke-linecap="round"><path d="M-6,82Q-12,38 0,0" stroke="#9a6a3c" stroke-width="7"/><g stroke="#3f9c4b" stroke-width="7"><path d="M0,0Q-24,-18 -44,2"/><path d="M0,0Q-20,-36 -42,-28"/><path d="M0,0Q2,-36 -12,-50"/><path d="M0,0Q20,-30 40,-24"/><path d="M0,0Q28,-14 44,8"/></g><circle cx="-4" cy="4" r="5" fill="#8a5a2e"/><circle cx="5" cy="6" r="5" fill="#8a5a2e"/></g></g><g transform="translate(-150 140) scale(1.25)"><g fill="none" stroke-linecap="round"><path d="M-6,82Q-12,38 0,0" stroke="#9a6a3c" stroke-width="7"/><g stroke="#3f9c4b" stroke-width="7"><path d="M0,0Q-24,-18 -44,2"/><path d="M0,0Q-20,-36 -42,-28"/><path d="M0,0Q2,-36 -12,-50"/><path d="M0,0Q20,-30 40,-24"/><path d="M0,0Q28,-14 44,8"/></g><circle cx="-4" cy="4" r="5" fill="#8a5a2e"/><circle cx="5" cy="6" r="5" fill="#8a5a2e"/></g></g><g transform="translate(-420 150) scale(1.1)"><g fill="none" stroke-linecap="round"><path d="M-6,82Q-12,38 0,0" stroke="#9a6a3c" stroke-width="7"/><g stroke="#3f9c4b" stroke-width="7"><path d="M0,0Q-24,-18 -44,2"/><path d="M0,0Q-20,-36 -42,-28"/><path d="M0,0Q2,-36 -12,-50"/><path d="M0,0Q20,-30 40,-24"/><path d="M0,0Q28,-14 44,8"/></g><circle cx="-4" cy="4" r="5" fill="#8a5a2e"/><circle cx="5" cy="6" r="5" fill="#8a5a2e"/></g></g><g transform="translate(760 150) scale(1.2)"><g fill="none" stroke-linecap="round"><path d="M-6,82Q-12,38 0,0" stroke="#9a6a3c" stroke-width="7"/><g stroke="#3f9c4b" stroke-width="7"><path d="M0,0Q-24,-18 -44,2"/><path d="M0,0Q-20,-36 -42,-28"/><path d="M0,0Q2,-36 -12,-50"/><path d="M0,0Q20,-30 40,-24"/><path d="M0,0Q28,-14 44,8"/></g><circle cx="-4" cy="4" r="5" fill="#8a5a2e"/><circle cx="5" cy="6" r="5" fill="#8a5a2e"/></g></g><g transform="translate(830 160) scale(0.95)"><g fill="none" stroke-linecap="round"><path d="M-6,82Q-12,38 0,0" stroke="#9a6a3c" stroke-width="7"/><g stroke="#3f9c4b" stroke-width="7"><path d="M0,0Q-24,-18 -44,2"/><path d="M0,0Q-20,-36 -42,-28"/><path d="M0,0Q2,-36 -12,-50"/><path d="M0,0Q20,-30 40,-24"/><path d="M0,0Q28,-14 44,8"/></g><circle cx="-4" cy="4" r="5" fill="#8a5a2e"/><circle cx="5" cy="6" r="5" fill="#8a5a2e"/></g></g></g>
+<!-- sungai -->
+<rect x="-1200" y="250" width="2800" height="90" fill="url(#river)"/>
+<path d="M-1200,250H1600" stroke="#d8f7ee" stroke-width="2.5" opacity=".8"/>
+<!-- buaya: badan dan rahang bawah -->
+<g id="croc-back">
+  <path d="M-150,262C-150,240 -118,226 -96,232C-70,214 -20,200 30,200C70,200 100,226 104,262Z" fill="#3f9f58"/>
+  <g fill="#2c7f45"><path d="M-104,234l10,-15 10,11z"/><path d="M-78,225l11,-16 11,12z"/><path d="M-50,217l12,-17 11,13z"/><path d="M-20,211l12,-17 12,14z"/><path d="M12,208l12,-16 11,14z"/></g>
+  <path id="jaw" d="M78,222C120,236 190,236 238,222C250,226 250,240 236,246C190,262 110,262 74,252Z" fill="#cfe58d"/>
+  <path d="M78,206H236C246,222 248,231 245,236C196,247 120,246 76,236Z" fill="#8d2f3a"/>
+</g>
+<!-- batu -->
+<path d="M256,264C256,246 272,236 312,235C350,235 368,248 370,264Z" fill="#7f9099"/><path d="M259,250C264,238 284,233 313,233C342,233 362,239 368,252C356,248 350,256 340,250C330,246 322,255 310,250C300,246 292,256 282,250C274,247 266,254 259,250Z" fill="#7cc45c"/>
+<!-- Kancil -->
+<g transform="translate(300 104)"><g id="k">
+  <path id="tail" d="M28,92C46,92 54,78 48,68C46,80 38,82 26,82Z" fill="#a9592a"/><path d="M32,90C44,89 50,80 48,72C46,82 40,85 31,86Z" fill="#fff1d8"/>
+  <path id="leg-in" d="M-10,98C-24,112 -42,116 -66,118" stroke="#c06c35" stroke-width="13" stroke-linecap="round" fill="none"/><g id="leg-out"><path d="M-10,98C-14,112 -13,120 -12,128" stroke="#c06c35" stroke-width="13" stroke-linecap="round" fill="none"/><path d="M-21,126h17l3,9q-11,5 -23,0z" fill="#3a2417"/></g>
+  <path d="M12,98C16,112 14,120 13,128" stroke="#a9592a" stroke-width="13" stroke-linecap="round" fill="none"/><path d="M5,126h17l3,9q-11,5 -23,0z" fill="#3a2417"/>
+  <g id="arm-r"><path d="M22,58C40,56 48,44 50,28" stroke="#a9592a" stroke-width="11" stroke-linecap="round" fill="none"/><path d="M44,30l2,-13q6,-4 11,1l-1,13z" fill="#3a2417"/></g>
+  <path d="M0,38C28,38 34,70 32,86C30,106 14,112 0,112C-16,112 -30,106 -31,86C-32,68 -26,38 0,38Z" fill="#c06c35"/>
+  <path d="M-6,52C12,52 16,74 14,88C12,102 2,106 -8,106C-19,105 -25,98 -25,84C-25,70 -20,52 -6,52Z" fill="#ffeacb"/>
+  <g id="arm-l"><g id="flag"><path d="M-61,56V-20" stroke="#8a5a2e" stroke-width="4" stroke-linecap="round"/><path d="M-63,-20C-77,-28 -89,-13 -105,-20V9C-89,16 -77,1 -63,9Z" fill="#fff"/><path d="M-68,-12q-15,-5 -32,2M-68,-3q-15,-5 -32,2" stroke="#d6e6ea" stroke-width="2" fill="none"/></g><path d="M-22,58C-34,66 -46,64 -56,54" stroke="#c06c35" stroke-width="11" stroke-linecap="round" fill="none"/><path d="M-53,60l-13,-6q-3,-7 3,-11l12,7z" fill="#3a2417"/></g>
+  <path d="M-25,36C-8,50 14,50 29,34L31,46C14,60 -10,60 -27,47Z" fill="url(#kawung)"/><path d="M20,46l16,14 -3,-17z M22,44l20,2 -11,-9z" fill="#27357f"/>
+  <g id="head">
+    <g id="ear-l"><path d="M-34,-34C-62,-46 -74,-74 -62,-88C-40,-86 -20,-64 -18,-44Z" fill="#a9592a"/><path d="M-36,-42C-54,-52 -62,-70 -57,-79C-42,-76 -28,-60 -26,-48Z" fill="#f6b9a0"/></g>
+    <g id="ear-r"><path d="M34,-34C62,-46 76,-72 66,-87C42,-86 22,-66 18,-45Z" fill="#a9592a"/><path d="M37,-41C55,-51 65,-68 61,-78C45,-76 30,-61 27,-48Z" fill="#f6b9a0"/></g>
+    <path d="M-50,0C-52,-34 -28,-56 0,-56C30,-56 52,-34 50,-2C49,24 28,44 -2,44C-30,44 -49,26 -50,0Z" fill="#c06c35"/>
+    <path d="M-10,-55C-2,-57 6,-56 12,-54C10,-34 4,-18 -8,-6C-14,-20 -14,-40 -10,-55Z" fill="#8f471f"/>
+    <path d="M-38,-34C-28,-48 -20,-51 -14,-52C-18,-44 -28,-38 -38,-34Z" fill="#db8a50"/>
+    <path d="M-46,14C-46,0 -30,-2 -14,2C2,-2 26,0 28,16C28,34 10,43 -6,43C-26,43 -45,32 -46,14Z" fill="#ffeacb"/>
+    <g id="eyes"><g><ellipse cx="-28" cy="-10" rx="11" ry="14" fill="#2a180f"/><circle cx="-31" cy="-15" r="4.4" fill="#fff"/><circle cx="-24" cy="-4" r="2" fill="#fff"/></g><g><ellipse cx="17" cy="-10" rx="12" ry="15" fill="#2a180f"/><circle cx="13" cy="-15" r="4.8" fill="#fff"/><circle cx="21" cy="-3" r="2.2" fill="#fff"/></g></g>
+    <g id="lids" fill="#c06c35"><path d="M-41,-12C-41,-28 -15,-28 -15,-16C-24,-19 -32,-18 -41,-12Z"/><path d="M4,-16C4,-30 31,-30 31,-12C22,-18 13,-19 4,-16Z"/></g>
+    <g id="brows" stroke="#6f3515" stroke-width="4.5" stroke-linecap="round" fill="none"><path d="M-42,-30Q-32,-38 -20,-31"/><path d="M8,-35Q22,-42 32,-31"/></g>
+    <path d="M-23,6Q-15,1 -7,6Q-8,13 -15,14Q-22,13 -23,6Z" fill="#3a2417"/><ellipse cx="-17" cy="6.5" rx="3" ry="1.6" fill="#fff" opacity=".6"/>
+    <g id="mouth"><path d="M-31,20Q-15,28 6,19Q4,38 -13,39Q-29,38 -31,20Z" fill="#7e2430"/><path d="M-24,33Q-13,25 -2,32Q-6,38 -13,39Q-20,38 -24,33Z" fill="#f08a86"/></g>
+    <path id="smile" d="M-33,18Q-15,29 9,17" stroke="#6f3515" stroke-width="3.4" stroke-linecap="round" fill="none"/><path id="frown" d="M-28,28Q-14,17 2,27" stroke="#6f3515" stroke-width="3.6" stroke-linecap="round" fill="none"/><path id="fang" d="M-7,22.6l6.6,-1.6 -2.4,8z" fill="#fff"/>
+    <g id="blink"><path d="M-41,-12C-41,-28 -15,-28 -15,-12C-15,8 -41,8 -41,-12Z" fill="#c06c35"/><path d="M4,-12C4,-30 31,-30 31,-12C31,9 4,9 4,-12Z" fill="#c06c35"/><path d="M-39,-7Q-28,2 -17,-7M6,-7Q17,3 29,-7" stroke="#2a180f" stroke-width="3.6" stroke-linecap="round" fill="none"/></g>
+    <path id="sweat" d="M44,-40C52,-28 54,-22 48,-18C42,-16 37,-22 44,-40Z" fill="#8fdcff" stroke="#fff" stroke-width="1.6"/>
+    <ellipse cx="-42" cy="12" rx="6" ry="4" fill="#f39a78" opacity=".55"/><ellipse cx="34" cy="12" rx="7" ry="4.4" fill="#f39a78" opacity=".6"/>
+  </g>
+  <g id="dots" fill="#fff"><circle cx="-72" cy="-20" r="5"/><circle cx="-85" cy="-33" r="7"/><circle cx="-103" cy="-47" r="9.5"/></g>
+</g></g>
+<!-- buaya: rahang atas -->
+<g id="croc-top">
+  <circle cx="150" cy="172" r="19" fill="#3f9f58"/>
+  <path d="M60,214C60,176 88,160 118,162C150,164 168,186 200,190C212,180 232,182 238,196C250,202 252,216 240,222C228,215 219,227 209,221C199,214 190,229 179,224C169,217 159,231 148,226C138,219 128,231 117,226C108,223 98,226 97,238C96,252 88,262 66,262H40C44,246 54,236 60,214Z" fill="#54b468"/>
+  <path d="M152,184C168,190 184,196 200,197C212,187 230,189 234,198C220,192 212,200 200,204C182,203 166,196 152,184Z" fill="#7ed08c" opacity=".8"/>
+  <g fill="#fff"><path d="M236,221l-5,11 -6,-10z"/><path d="M204,220l-5,12 -7,-9z"/><path d="M174,223l-6,12 -6,-10z"/><path d="M143,225l-6,12 -6,-10z"/><path d="M112,224l-6,11 -5,-10z"/></g>
+  <ellipse cx="224" cy="192" rx="4.6" ry="3" fill="#24683a" transform="rotate(18 224 192)"/><ellipse cx="238" cy="203" rx="3" ry="2.4" fill="#24683a"/>
+  <g fill="#3f9f58"><circle cx="186" cy="204" r="3.4"/><circle cx="170" cy="200" r="2.8"/><circle cx="198" cy="209" r="2.6"/><circle cx="84" cy="200" r="4"/><circle cx="74" cy="212" r="3"/></g>
+  <circle cx="151" cy="169" r="12.5" fill="#ffe58a"/><ellipse cx="155" cy="169" rx="3.4" ry="8" fill="#22301f"/><path class="croc-lid" d="M138,168A13.6,13.6 0 0 1 164.6,166Q151,162 138,168Z" fill="#3f9f58"/>
+  <circle cx="114" cy="164" r="24" fill="#54b468"/><circle cx="116" cy="161" r="16.5" fill="#ffe58a"/><ellipse cx="122" cy="161" rx="4.4" ry="11" fill="#22301f"/><circle cx="119" cy="155" r="2.6" fill="#fff"/>
+  <path class="croc-lid" d="M97,160A19,19 0 0 1 135,157Q116,150 97,160Z" fill="#54b468"/>
+  <path d="M94,146Q114,134 136,150" stroke="#24683a" stroke-width="6" stroke-linecap="round" fill="none"/><path d="M142,154Q153,148 166,158" stroke="#24683a" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+</g>
+<!-- air di depan -->
+<path d="M-1200,264q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0q25,-9 50,0t50,0V600H-1200Z" fill="url(#deep)"/>
+<g id="ripples" fill="none" stroke="#d8f7ee" stroke-width="2.4" stroke-linecap="round" opacity=".55"><path d="M60,276q14,-5 28,0t28,0"/><path d="M246,274q12,-4 24,0t24,0t24,0"/><path d="M150,292q12,-4 24,0t24,0"/><path d="M332,294q10,-4 20,0t20,0"/><path d="M12,300q10,-4 20,0t20,0"/><path d="M-260,282q14,-5 28,0t28,0"/><path d="M560,284q14,-5 28,0t28,0"/></g>
+</svg>
+<main>
+<p id="status" role="status">Waking Kancil up...</p>
+<p id="saran">He naps when nobody calls. This takes a few seconds.</p>
+<a id="demo" class="besar" href="https://youtu.be/cWBPGgMUZj0" hidden>Watch a call (2:56)</a>
+<p id="code" hidden>The code is on <a href="https://github.com/BGBug22/kancils-last-trick">GitHub</a>.</p>
+<noscript><p>This page needs JavaScript. You can also <a href="https://youtu.be/cWBPGgMUZj0" style="color:#fff">watch a call</a>.</p></noscript>
+</main>
+<script>
+  const SERVER = 'https://kancils-last-trick-production.up.railway.app';
+  const $ = (id) => document.getElementById(id);
+  const say = (status, more, demo) => { $('status').textContent = status; $('saran').textContent = more; $('demo').hidden = !demo; };
+  const key = location.hash.slice(1);
+  addEventListener('hashchange', () => location.reload());
+
+  const awake = async () => {
+    try {
+      const res = await fetch(SERVER + '/health', { cache: 'no-store', signal: AbortSignal.timeout?.(20000) });
+      return res.ok && (await res.json()).ok === true;
+    } catch (e) { return false; }   // still waking up, or this browser is offline
+  };
+
+  (async () => {
+    if (!/^[^\s\/?#]{8,200}$/.test(key)) {
+      say('This line is for the judges', 'Everybody else can watch a call, from the first second to the last word.', true);
+      $('code').hidden = false;
+      return;
+    }
+    const since = Date.now();
+    while (!(await awake())) {
+      if (Date.now() - since > 25000) say('He is still asleep', 'This page keeps trying and opens by itself when he wakes up. Until then, you can watch a call.', true);
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    document.documentElement.dataset.awake = '';
+    say('He is awake!', 'Opening his line...', false);
+    location.replace(SERVER + '/uji/' + key);
+  })();
+</script>
+</body>
+</html>

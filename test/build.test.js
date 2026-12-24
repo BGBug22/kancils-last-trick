@@ -22,8 +22,13 @@ test('the same files give the same fingerprint anywhere, one changed letter give
 test('/health shows it', async () => {
   const s = await mockServer();
   try {
-    const h = await (await fetch(`http://127.0.0.1:${s.port}/health`)).json();
+    const res = await fetch(`http://127.0.0.1:${s.port}/health`), h = await res.json();
     assert.equal(h.build, buildId());
     assert.equal(h.ok, true);
+    // The static door page lives on another host and has to be able to read this one address, and only this one.
+    assert.equal(res.headers.get('access-control-allow-origin'), '*');
+    for (const path of ['/uji/x', '/uji/x/voice-token', '/uji/x/transkrip', '/twiml']) {
+      assert.equal((await fetch(`http://127.0.0.1:${s.port}${path}`)).headers.get('access-control-allow-origin'), null, path);
+    }
   } finally { await s.close(); }
 });

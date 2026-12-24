@@ -232,6 +232,7 @@
       trouble: 'Something went wrong: ',
       callFail: 'Call failed: ',
       cannot: 'Could not connect: ',
+      noAnswer: 'the server does not answer. Please try again in a minute.',
       mic: 'Microphone permission was denied. Allow microphone access for this page in your browser settings, then call him again.',
       call: 'Call Kancil', again: 'Call him again', hangup: 'Hang up', retry: 'Try again',
       weak: 'Your connection is weak right now, so his voice may drop out. If he does not answer, say it again.',
@@ -257,6 +258,7 @@
       trouble: 'Ada kendala: ',
       callFail: 'Panggilan gagal: ',
       cannot: 'Tidak bisa menyambung: ',
+      noAnswer: 'servernya tidak menjawab. Coba lagi sebentar lagi.',
       mic: 'Izin mikrofon ditolak. Izinkan akses mikrofon untuk halaman ini di pengaturan peramban, lalu tekan tombol panggil lagi.',
       call: 'Panggil Kancil', again: 'Panggil lagi', hangup: 'Tutup telepon', retry: 'Coba lagi',
       weak: 'Sambunganmu sedang lemah, jadi suaranya bisa hilang sebentar. Kalau dia tidak menjawab, ulangi ucapanmu.',
@@ -511,13 +513,21 @@
     });
   }
 
-  async function ambilToken() {
+  // Left open for a while, this page outlives the server's nap: a free host puts an idle server to sleep, and the
+  // first request may come back as an error while it starts. That is no reason to turn a caller away, so ask again.
+  const TOKEN_TRIES = 10;
+  async function ambilToken(onWaking = () => {}) {
     // Same secret path as this page: /uji/<token> -> /uji/<token>/voice-token
     // The identity rides along so the token grant names this browser; a
     // mid-call refresh reuses the same id. If the server ever replaced it,
     // adopt its answer so the next refresh still matches this call.
-    const res = await fetch(base + '/voice-token?identity=' + encodeURIComponent(callerId));
-    if (!res.ok) throw new Error('token gagal: ' + res.status);
+    let res = null;
+    for (let n = 1; n <= TOKEN_TRIES; n++) {
+      res = await fetch(base + '/voice-token?identity=' + encodeURIComponent(callerId)).catch(() => null);
+      if (res && (res.ok || res.status < 500)) break;
+      if (n < TOKEN_TRIES) { onWaking(); await new Promise((r) => setTimeout(r, 2000)); }
+    }
+    if (!res?.ok) throw new Error(res && res.status < 500 ? '(' + res.status + ')' : STR[lang()].noAnswer);
     const data = await res.json();
     if (data.identity && CALLER_ID_RE.test(data.identity) && data.identity !== callerId) {
       callerId = data.identity;
@@ -531,7 +541,8 @@
     lockLang(true);
     try {
       setStatus('connecting');
-      const token = await ambilToken();
+      const token = await ambilToken(() => setStatus('waking'));
+      setStatus('connecting');
       listenIn();
       // Destroy any Device left over from an earlier call: its token
       // expiring later would otherwise fire an AccessTokenExpired error
