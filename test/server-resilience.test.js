@@ -50,11 +50,18 @@ async function spawnServer(dataDir = tmpDir()) {
       const res = await fetch(`http://127.0.0.1:${port}/health`);
       return { status: res.status, body: await res.json().catch(() => null) };
     },
+    /** Stops it the way the host does: it asks. Any other end than exit code 0 is reported there as a crash. */
     async stop() {
-      if (child.exitCode === null) {
-        child.kill('SIGKILL');
-        await new Promise((r) => child.once('exit', r));
-      }
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const gone = new Promise((r) => child.once('exit', (code, signal) => r({ code, signal })));
+      const asked = performance.now();
+      child.kill('SIGTERM');
+      const late = setTimeout(() => child.kill('SIGKILL'), 8000);
+      const end = await gone;
+      clearTimeout(late);
+      if (process.platform === 'win32') return; // Windows has no such signal
+      assert.deepEqual(end, { code: 0, signal: null }, `asked to stop, it must leave with exit code 0; output:\n${out}`);
+      assert.ok(performance.now() - asked < 2000, 'and without making the next version wait');
     },
   };
 }
@@ -95,7 +102,7 @@ test('resilience: malformed targets get 400, server and /health stay up', async 
   } finally { await s.stop(); }
 });
 
-test('resilience: malformed request during a call leaves the call running', async () => {
+test('resilience: a malformed request leaves a call running, and a server that is stopped in mid-call blames nobody', async () => {
   const s = await spawnServer();
   const ws = new WebSocket(`ws://127.0.0.1:${s.port}/ws/${WS}`);
   try {
@@ -117,6 +124,13 @@ test('resilience: malformed request during a call leaves the call running', asyn
     ws.send(JSON.stringify({ type: 'prompt', voicePrompt: 'No way, Kancil. You are my lunch.', last: true }));
     await new Promise((r) => setTimeout(r, 600));
     assert.ok(messages.length > before, 'Kancil still answers after the malformed request');
+
+    const lineDead = new Promise((r) => ws.once('close', r));
+    await s.stop();
+    await lineDead;
+    assert.match(s.output(), /"event":"closing","calls":1/);
+    assert.match(s.output(), /"event":"call_end".*"ending":"line_broke"/, 'the caller did not hang up');
+    assert.equal(existsSync(join(s.dataDir, 'callers.json')), false, 'so Kancil will not say that he did');
   } finally {
     try { ws.terminate(); } catch { /* closed */ }
     await s.stop();

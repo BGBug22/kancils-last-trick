@@ -219,7 +219,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 Latency numbers are from this development machine on 2026-12-12, text only, Groq free tier.
 Test and intent numbers below were re-run 2026-12-22.
 
-- `npm test`: 290 tests, 290 pass, 0 fail (2026-12-24, from a clean clone; mock LLM, no network,
+- `npm test`: 290 tests, 290 pass, 0 fail (2026-12-25, from a clean clone; mock LLM, no network,
   no Groq key needed). `corpus/` and the transcripts named below are tracked in the repo.
 - Caller-intent classifier (`node scripts/intent-accuracy.js`, re-run 2026-12-22 after the
   choice-B fix). "Before" is the first keyword classifier,
@@ -365,6 +365,10 @@ Test and intent numbers below were re-run 2026-12-22.
   that waits for `GET /health` and only then opens the call page, and a call page that was left open waits as well before
   it places a call. Both are tested here against a make-believe host that sleeps and fails. On the live host, after
   eleven idle minutes on 24 Dec 2026, the first answer took 1.8 seconds instead of 0.5 and there was no error.
+  The host ends a server with SIGTERM, for a nap and for every new version, and one that dies of it counts there as
+  crashed. The red "Deployment failed" next to the commits of 24 Dec means no more than that a newer run replaced them.
+  Now the server closes its calls and leaves with exit code 0. For that the host has to start it with
+  `node src/server.js`: npm answers the signal itself, with an error.
 - **Groq free-tier limits are real.** A hundred requests a day and ten a minute per model, three models.
   The seven-turn test call `sim/scripts/live-en.json` used to cost seven requests and now costs two. When the
   quota is gone, authored answers take over and the call goes on.

@@ -475,6 +475,8 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
         sessions,
         limiter,
         close: () => new Promise((done) => {
+          logger('closing', { calls: sessions.size });
+          for (const s of sessions) s.lineErrorAt = s.now(); // it is us who end these calls: no "You hung up on me!" next time
           for (const c of wss.clients) c.terminate();
           turns.close();
           wss.close(() => server.close(() => done()));
@@ -491,5 +493,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     dataDir: process.env.DATA_DIR ?? join(ROOT, 'data'),
     config: sessionConfigFromEnv(),
     guards: configFromEnv(),
+  }).then(({ close }) => {
+    // The host stops a server with SIGTERM: when a new version takes over, and whenever it puts an idle one to sleep.
+    // Dying of the signal is reported there as a crash. So close up, finish what is being written, and leave with code 0.
+    process.on('SIGTERM', () => {
+      setTimeout(() => process.exit(0), 3000).unref(); // whatever still hangs by then is let go
+      close();
+    });
   }).catch((e) => { console.error(e.message); process.exit(1); });
 }
