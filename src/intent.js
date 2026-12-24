@@ -244,18 +244,17 @@ function clausesOf(text) {
 }
 
 /**
- * Live call, 24 Dec 2026, 12.46 WIB: a short, sharp "Tidak!" (no) came back from speech-to-text as "Tiga." (three). Nobody
- * answers a story with a bare number, unless the story is about counting.
+ * A short, sharp "Tidak!" (no) came back from speech-to-text as "Tiga." (three) in both long Indonesian calls of 24 Dec 2026,
+ * the second time as the answer to "count to ten". Nobody starts counting at three.
  */
-const COUNTING = new Set(['count-to-ten', 'royal-count']);
-const heardRight = (text, trick, lang) => (lang === 'id' && /^\W*tiga\W*$/i.test(text) && !COUNTING.has(trick?.id) ? 'tidak' : text);
+const heardRight = (text, lang) => (lang === 'id' && /^\W*tiga\W*$/i.test(text) ? 'tidak' : text);
 
 /**
  * Full analysis, exposed for tests and logs.
  * @returns {{intent:'fall'|'resist'|'neutral', events:Array<{k:'R'|'S'|'W', why:string}>, hedge:boolean}}
  */
 export function analyzeIntent(text, trick, lang = 'en') {
-  const clauses = clausesOf(heardRight(text, trick, lang));
+  const clauses = clausesOf(heardRight(text, lang));
   const phraseRe = (trick?.fallPhrases ?? []).length
     ? rx(trick.fallPhrases.map((p) => words(fold(p)).join(' ')).filter(Boolean).map((p) => `${p}(?:nya|mu|ku|lah)?`).join('|'))
     : null;

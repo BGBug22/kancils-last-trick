@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { conversationRelayTwiml } from '../src/twiml.js';
-import { STT_PROFILES, configFromEnv, speechTimeoutFromEnv, sttFromEnv, startServer } from '../src/server.js';
+import { STT_PROFILES, configFromEnv, sttFromEnv, startServer } from '../src/server.js';
 import { MockLLM } from '../src/llm/mock.js';
 import { tmpDir } from './helpers.js';
 
@@ -31,13 +31,6 @@ test('STT_EN: one name, several names, or nothing usable', () => {
   assert.deepEqual(configFromEnv({ STT_EN: 'flux' }).sttEn, ['flux']);
 });
 
-test('SPEECH_TIMEOUT_ID: how long an Indonesian call listens for more, within what Twilio accepts', () => {
-  const warnings = []; const read = (v) => speechTimeoutFromEnv(v === undefined ? {} : { SPEECH_TIMEOUT_ID: v }, (m) => warnings.push(m));
-  assert.deepEqual([undefined, '700', '5000', 'auto'].map(read), [1000, 700, 5000, 0]); assert.equal(warnings.length, 0);
-  assert.deepEqual(['599', '5001', 'cepat', ''].map(read), [1000, 1000, 1000, 1000]); assert.equal(warnings.length, 4);
-  assert.equal(configFromEnv({ SPEECH_TIMEOUT_ID: '1200' }).speechTimeoutId, 1200);
-});
-
 test('on the server: English calls take turns, Indonesian calls keep Twilio\'s own recogniser', async () => {
   const s = await startServer({ port: 0, llm: new MockLLM(), dataDir: tmpDir(), log: () => {}, guards: { sttEn: ['default', 'flux'], maxPerCallerPerHour: 100 } });
   try {
@@ -49,6 +42,10 @@ test('on the server: English calls take turns, Indonesian calls keep Twilio\'s o
     for (const x of [en[0], en[2]]) { assert.doesNotMatch(relay(x), /speechModel|eotThreshold/); assert.doesNotMatch(x, /name="stt"/); }
     for (const x of [en[1], en[3]]) { assert.match(x, /speechModel="flux"/); assert.match(x, /name="stt" value="flux"/); }
     for (const x of en) { assert.match(x, /hints="Kancil, Mister Crocodile/); assert.match(x, /events="speaker-events config-updated"/); }
-    for (const [, x] of seen.filter(([l]) => l === 'id')) { assert.match(x, /language="id-ID"[^>]* speechTimeout="1000" events="config-updated"/); assert.doesNotMatch(x, /speechModel|partialPrompts|hints|speaker-events|name="stt"/); }
+    for (const [, x] of seen.filter(([l]) => l === 'id')) {
+      assert.match(x, /language="id-ID"[^>]* events="config-updated"/);
+      assert.doesNotMatch(x, /speechTimeout/, 'without Flux it is an extra silence: 0.9 seconds more in a live call');
+      assert.doesNotMatch(x, /speechModel|partialPrompts|hints|speaker-events|name="stt"/);
+    }
   } finally { await s.close(); }
 });

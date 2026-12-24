@@ -318,6 +318,7 @@ export class CallSession {
       const found = list.find((l) => typeof l[key] === 'string')?.[key];
       if (found) now[key] = found.slice(0, 60);
     }
+    if (!Object.keys(now).length) return; // the first message of every call names nobody
     const was = this.providers;
     const changed = Object.keys(now).filter((k) => was[k] && was[k].toLowerCase() !== now[k].toLowerCase());
     this.providers = { ...was, ...now };

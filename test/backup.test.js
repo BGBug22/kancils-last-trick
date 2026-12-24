@@ -62,7 +62,7 @@ test('the providers of a call are in the notes, whatever Twilio sends', async ()
   const seen = c.logs.filter((l) => l.event === 'providers');
   assert.deepEqual(seen[0], { event: 'providers', transcriptionProvider: 'Deepgram', speechModel: 'nova-3-general', ttsProvider: 'ElevenLabs', voice: 'x'.repeat(60) });
   assert.deepEqual(seen[1], { event: 'providers', ttsProvider: 'google', voice: 'id-ID-Wavenet-A', changed: ['ttsProvider', 'voice'] });
-  for (const e of seen.slice(2)) assert.deepEqual(e, { event: 'providers' });
+  assert.equal(seen.length, 2, 'a message that names nobody is not worth a note: every live call starts with one');
   assert.equal(c.texts().length, 1, 'another voice is no reason to say anything');
 });
 

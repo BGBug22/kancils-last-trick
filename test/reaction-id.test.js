@@ -17,10 +17,10 @@ const by = (id) => ALL.find((t) => t.id === id);
 const wordsOf = (s) => s.split(/\s+/).filter(Boolean);
 const says = (text) => async function* () { yield* text.match(/.{1,7}/gs); };
 
-function call({ answer = async function* () {}, calls = 0 } = {}) {
+function call({ answer = async function* () {}, calls = 0, past = {} } = {}) {
   const sent = []; const logs = []; const asked = [];
   const llm = { name: 'fake', async *stream(o) { asked.push(o); yield* answer(o); } };
-  const memory = { get: () => ({ calls, crocWins: 0, kancilEscapes: 0, failedTricks: [], fellFor: [] }), keyFor: () => 'x', recordCall() {} };
+  const memory = { get: () => ({ calls, crocWins: 0, kancilEscapes: 0, failedTricks: [], fellFor: [], ...past }), keyFor: () => 'x', recordCall() {} };
   const s = new CallSession({ send: (m) => sent.push(m), llm, memory, log: (event, data) => logs.push({ event, ...data }), config: { replyStyle: { en: 'reaction', id: 'reaction' }, idleNudgeMs: 0, endDelayMsPerChar: 0 } });
   return {
     s, sent, logs, asked,
@@ -111,10 +111,19 @@ test('live call of 12.45 WIB, 24 Dec, again: nothing broken, no model needed, an
   for (const t of c.texts().slice(1, -1)) { const story = stories.find((x) => t.endsWith(x)); assert.ok(story, t); assert.ok(ours.includes(t.slice(0, -story.length).trim()), t); }
 });
 
-test('"Tiga." is a refusal, unless he is counting', () => {
-  for (const t of ALL) assert.equal(classifyIntent('Tiga.', t, 'id'), ['royal-count', 'count-to-ten'].includes(t.id) ? 'neutral' : 'resist', t.id);
-  assert.equal(classifyIntent('Tiga ekor saja.', by('kings-gong'), 'id'), 'neutral'); assert.equal(classifyIntent('Satu, dua, tiga.', by('count-to-ten'), 'id'), 'fall');
+test('"Tiga." is a refusal in every story, also in the two about counting', () => {
+  for (const t of ALL) assert.equal(classifyIntent('Tiga.', t, 'id'), 'resist', t.id);
+  for (const [said, want] of [['Satu, dua, tiga.', 'fall'], ['Tiga, empat, lima.', 'neutral'], ['Tiga puluh.', 'neutral']]) assert.equal(classifyIntent(said, by('count-to-ten'), 'id'), want, said);
+  assert.equal(classifyIntent('Tiga ekor saja.', by('royal-count'), 'id'), 'neutral');
   assert.equal(classifyIntent('Tiga.', localize(TRICKS[1], 'en'), 'en'), 'neutral');
+});
+
+test('live call of 14.05 WIB, 24 Dec, again: "Tiga." after "hitung sampai sepuluh" ends it, he need not say no twice', async () => {
+  const c = call({ answer: says('Itu berkilau di belakangmu.'), calls: 2, past: { kancilEscapes: 1, hangUps: 1, fellFor: ['royal-count'], lastEnding: 'hung_up' } });
+  await c.start(); for (const said of ['Halo.', 'Bagaimana kamu bisa tahu?', 'Tidak.', 'Tidak, aku akan makan kamu.', 'Tidak.', 'Tiga.']) await c.say(said);
+  c.s.close();
+  assert.deepEqual(c.logs.filter((l) => l.event === 'kancil').map((l) => [l.beat, l.trick]), [['open', 'kings-gong'], ['pitch', 'kings-gong'], ['press', 'kings-gong'], ['switch', 'poison-berries'], ['switch', 'falling-sky'], ['last_trick', 'count-to-ten'], ['concede', 'count-to-ten']]);
+  assert.equal(c.asked.length, 1); assert.ok(c.texts()[2].startsWith(by('kings-gong').because), 'the model said the next line, so ours came instead');
 });
 
 test('the cry is said once in Indonesian as well', () => {

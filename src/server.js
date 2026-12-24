@@ -66,21 +66,6 @@ export const STT_PROFILES = {
  */
 export const BACKUP = { en: { transcriptionProvider: 'Google', speechModel: 'telephony' }, id: {} };
 
-/**
- * Indonesian calls keep Twilio's default recogniser, because Flux does not know the language. Only the longest silence that
- * it waits for is ours. In the live call of 24 Dec 2026, 12.45 WIB his words were reported 0.9 to 1.4 seconds after the last
- * one, but once, after a short "Tidak!", only after 2.4; Twilio waits up to three. One second still leaves room for "Tidak!
- * ... Aku makan kamu!", with 0.6 seconds in between in that call. SPEECH_TIMEOUT_ID: 600 to 5000 ms, or "auto" for Twilio's choice.
- */
-const SPEECH_TIMEOUT_ID = 1000;
-export function speechTimeoutFromEnv(env = process.env, onWarn = (m) => console.warn(m)) {
-  if (env.SPEECH_TIMEOUT_ID === 'auto') return 0;
-  const ms = Math.round(envLimit(env, 'SPEECH_TIMEOUT_ID', SPEECH_TIMEOUT_ID, onWarn));
-  if (ms >= 600 && ms <= 5000) return ms;
-  onWarn(`SPEECH_TIMEOUT_ID=${ms} is not between 600 and 5000; using ${SPEECH_TIMEOUT_ID}`);
-  return SPEECH_TIMEOUT_ID;
-}
-
 /** Flux unless STT_EN=default says otherwise; STT_EN=default,flux gives each English call the next one, to compare them. */
 export function sttFromEnv(env = process.env, onWarn = (m) => console.warn(m)) {
   const names = String(env.STT_EN ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -153,7 +138,6 @@ export function configFromEnv(env = process.env, onWarn) {
     // Kancil has one voice in both languages; TWILIO_VOICE_ID_EN gives English another one.
     voiceEn: env.TWILIO_VOICE_ID_EN || 'gmnazjXOFoOcWA59sd5m-v4-0.35_0.8',
     sttEn: sttFromEnv(env, onWarn),
-    speechTimeoutId: speechTimeoutFromEnv(env, onWarn),
     // SPEECH_BACKUP=off: no second provider, should Twilio ever refuse a call because of it.
     speechBackup: env.SPEECH_BACKUP !== 'off',
     lang: env.CALL_LANG ?? 'id-ID',
@@ -314,7 +298,10 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
           // Speaker events tell us when he stopped and when Kancil started: the wait as Twilio measures it.
           // "config-updated" names the speech providers of this call, and says when a backup takes over.
           events: wantEn ? 'speaker-events config-updated' : 'config-updated',
-          ...(wantEn ? { hints: HINTS_EN, ...STT_PROFILES[stt] } : { speechTimeout: g.speechTimeoutId ?? SPEECH_TIMEOUT_ID }),
+          // Indonesian calls keep Twilio's default recogniser: Flux does not know the language. They set no speechTimeout,
+          // which without Flux is a silence added after the last word. One second of it (live call, 24 Dec 2026, 14.05 WIB)
+          // took the average wait for an answer from 2.0 to 2.9 seconds.
+          ...(wantEn ? { hints: HINTS_EN, ...STT_PROFILES[stt] } : {}),
           ...(g.speechBackup === false ? {} : { failover: BACKUP[wantEn ? 'en' : 'id'] }),
           customParameters: { lang: wantEn ? 'en' : (g.lang.startsWith('id') ? 'id' : 'en'), ...(stt === 'default' ? {} : { stt }) },
         }));
