@@ -211,7 +211,7 @@ test('GET /turns: the course of this browser\'s own call, word by word, and noth
     send({ type: 'prompt', voicePrompt: 'You are lying.', lang: 'en-US', last: true });
     speaks('agent', 'on'); send({ type: 'interrupt', utteranceUntilInterrupt: 'I am', durationUntilInterruptMs: 300 });
     for (let i = 0; i < 100 && !mine.words().includes('cut'); i += 1) await new Promise((r) => { setTimeout(r, 10); });
-    assert.deepEqual(mine.words(), ['talk', 'done', 'hear', 'hear', 'think', 'talk', 'cut']);
+    assert.deepEqual(mine.words(), ['open', 'talk', 'done', 'hear', 'hear', 'think', 'talk', 'cut']);
     assert.match(mine.raw, /^(?:: here\n\n)(?:data: [a-z]{3,5}\n\n)+$/, 'one known word at a time');
     assert.deepEqual(other.words(), []);
     // The page may speak up for its own call only.

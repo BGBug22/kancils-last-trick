@@ -189,13 +189,14 @@ test('one cry of surprise is enough', () => {
   assert.equal(trimCry('Wah, how rude!', 'Ha! That is a tree root.'), 'Wah, how rude!');
 });
 
-test('Indonesian calls keep the free style, and REPLY_STYLE_EN=free brings it back for English', async () => {
+test('the free style is still there, for each language by itself', async () => {
   const c = call({ answer: says('Aduh, kakiku! Ampun, jangan dimakan dulu, Pak Buaya.'), lang: 'id' });
   await c.start(); c.s.close();
   assert.equal(c.asked.length, 1);
   assert.equal(c.texts()[0], 'Aduh, kakiku! Ampun, jangan dimakan dulu, Pak Buaya.');
-  assert.deepEqual(sessionConfigFromEnv({}).replyStyle, { en: 'reaction', id: 'free' });
-  assert.equal(sessionConfigFromEnv({ REPLY_STYLE_EN: 'free' }).replyStyle.en, 'free');
+  assert.deepEqual(sessionConfigFromEnv({}).replyStyle, { en: 'reaction', id: 'reaction' });
+  assert.deepEqual(sessionConfigFromEnv({ REPLY_STYLE_EN: 'free' }).replyStyle, { en: 'free', id: 'reaction' });
+  assert.deepEqual(sessionConfigFromEnv({ REPLY_STYLE_ID: 'free' }).replyStyle, { en: 'reaction', id: 'free' });
   assert.equal(sessionConfigFromEnv({}).reactionBudgetMs, 1500);
   assert.equal(sessionConfigFromEnv({}).defaultLang, 'id');
 });

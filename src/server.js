@@ -59,6 +59,28 @@ export const STT_PROFILES = {
   flux: { transcriptionProvider: 'Deepgram', speechModel: 'flux', eotThreshold: 0.5, speechTimeout: 700, partialPrompts: true },
 };
 
+/**
+ * Live call, 24 Dec 2026, 12.44 WIB: "Deepgram connection attempt timed out after 2s", and the call was dead after eleven
+ * seconds. With a backup Twilio switches the call to another provider and it goes on. For English this is the backup in
+ * Twilio's table. For Indonesian Twilio picks one itself: the language is not among those that have none.
+ */
+export const BACKUP = { en: { transcriptionProvider: 'Google', speechModel: 'telephony' }, id: {} };
+
+/**
+ * Indonesian calls keep Twilio's default recogniser, because Flux does not know the language. Only the longest silence that
+ * it waits for is ours. In the live call of 24 Dec 2026, 12.45 WIB his words were reported 0.9 to 1.4 seconds after the last
+ * one, but once, after a short "Tidak!", only after 2.4; Twilio waits up to three. One second still leaves room for "Tidak!
+ * ... Aku makan kamu!", with 0.6 seconds in between in that call. SPEECH_TIMEOUT_ID: 600 to 5000 ms, or "auto" for Twilio's choice.
+ */
+const SPEECH_TIMEOUT_ID = 1000;
+export function speechTimeoutFromEnv(env = process.env, onWarn = (m) => console.warn(m)) {
+  if (env.SPEECH_TIMEOUT_ID === 'auto') return 0;
+  const ms = Math.round(envLimit(env, 'SPEECH_TIMEOUT_ID', SPEECH_TIMEOUT_ID, onWarn));
+  if (ms >= 600 && ms <= 5000) return ms;
+  onWarn(`SPEECH_TIMEOUT_ID=${ms} is not between 600 and 5000; using ${SPEECH_TIMEOUT_ID}`);
+  return SPEECH_TIMEOUT_ID;
+}
+
 /** Flux unless STT_EN=default says otherwise; STT_EN=default,flux gives each English call the next one, to compare them. */
 export function sttFromEnv(env = process.env, onWarn = (m) => console.warn(m)) {
   const names = String(env.STT_EN ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -101,8 +123,8 @@ export function envLimit(env, name, fallback, onWarn = (m) => console.warn(m)) {
 export function sessionConfigFromEnv(env = process.env, onWarn) {
   return {
     defaultLang: env.DEFAULT_LANG ?? 'id',
-    // REPLY_STYLE_EN=free goes back to replies written entirely by the model.
-    replyStyle: { en: env.REPLY_STYLE_EN === 'free' ? 'free' : 'reaction', id: 'free' },
+    // REPLY_STYLE_EN=free and REPLY_STYLE_ID=free go back to replies written entirely by the model.
+    replyStyle: { en: env.REPLY_STYLE_EN === 'free' ? 'free' : 'reaction', id: env.REPLY_STYLE_ID === 'free' ? 'free' : 'reaction' },
     reactionBudgetMs: envLimit(env, 'REACTION_BUDGET_MS', 1500, onWarn),
     // SECOND_OPINION_EN=0 lets the keyword rules decide alone.
     secondOpinion: { en: env.SECOND_OPINION_EN !== '0', id: false },
@@ -130,8 +152,10 @@ export function configFromEnv(env = process.env, onWarn) {
     voice: env.TWILIO_VOICE_ID ?? 'gmnazjXOFoOcWA59sd5m-v4-0.35_0.8',
     // Kancil has one voice in both languages; TWILIO_VOICE_ID_EN gives English another one.
     voiceEn: env.TWILIO_VOICE_ID_EN || 'gmnazjXOFoOcWA59sd5m-v4-0.35_0.8',
-    // English only: Flux has no Indonesian, and the Indonesian side was tuned by ear as it is.
     sttEn: sttFromEnv(env, onWarn),
+    speechTimeoutId: speechTimeoutFromEnv(env, onWarn),
+    // SPEECH_BACKUP=off: no second provider, should Twilio ever refuse a call because of it.
+    speechBackup: env.SPEECH_BACKUP !== 'off',
     lang: env.CALL_LANG ?? 'id-ID',
     killSwitch: env.KILL_SWITCH === '1',
     requireGuards: env.REQUIRE_GUARDS === '1',
@@ -186,7 +210,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
   const notes = new CallNotes({ dir: dataDir, keepDays: g.keepNotesDays ?? 0, onWarn: (message) => baseLogger('notes_warning', { message }), ...(g.now ? { now: g.now } : {}) });
   const build = buildId();
   const logger = (event, data = {}) => {
-    if (['call_start', 'speaking', 'partial', 'caller', 'hold', 'kancil', 'talks_over', 'interrupt', 'lost_words', 'llm_gate', 'llm_fallback', 'second_opinion', 'call_end', 'twilio_error'].includes(event)) {
+    if (['call_start', 'speaking', 'partial', 'caller', 'hold', 'kancil', 'talks_over', 'interrupt', 'lost_words', 'llm_gate', 'llm_fallback', 'second_opinion', 'call_end', 'twilio_error', 'providers'].includes(event)) {
       notes.add(event, data);
     }
     if (!g.logTranscripts && (event === 'caller' || event === 'kancil' || event === 'llm_gate') && 'text' in data) {
@@ -288,7 +312,10 @@ export function startServer({ port = 8080, host = '127.0.0.1', llm = makeLLM(), 
           // Indonesian callers keep Kira. Voice is fixed at TwiML time per call.
           voice: wantEn ? g.voiceEn : (g.voice || undefined),
           // Speaker events tell us when he stopped and when Kancil started: the wait as Twilio measures it.
-          ...(wantEn ? { hints: HINTS_EN, events: 'speaker-events', ...STT_PROFILES[stt] } : {}),
+          // "config-updated" names the speech providers of this call, and says when a backup takes over.
+          events: wantEn ? 'speaker-events config-updated' : 'config-updated',
+          ...(wantEn ? { hints: HINTS_EN, ...STT_PROFILES[stt] } : { speechTimeout: g.speechTimeoutId ?? SPEECH_TIMEOUT_ID }),
+          ...(g.speechBackup === false ? {} : { failover: BACKUP[wantEn ? 'en' : 'id'] }),
           customParameters: { lang: wantEn ? 'en' : (g.lang.startsWith('id') ? 'id' : 'en'), ...(stt === 'default' ? {} : { stt }) },
         }));
         return;

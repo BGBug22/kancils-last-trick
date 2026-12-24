@@ -41,9 +41,13 @@ const DEFAULTS = {
   // The call page heard him, but Twilio reports nothing at all, not even that he spoke: the same question, this long after
   // the page last heard him. His words have never taken more than 1.5 seconds.
   unheardMs: 1800,
+  // Live call, 24 Dec 2026, 12.44 WIB: Twilio lost its speech-to-text and closed the call 4 ms after telling us so. A call
+  // that ends this soon after such a message was not hung up by the caller.
+  lineErrorMs: 5000,
+  speechToText: 'Deepgram', // what we ask Twilio for (server.js). Another name in a call means that the backup is at work.
   bcp47: { en: 'en-US', id: 'id-ID' },
   // How a reply is made, per language. "free": the model writes the whole reply (persona.js).
-  // "reaction": the model writes one short answer, the story line is authored (reaction.js, English only).
+  // "reaction": the model writes one short answer, the story line is authored (reaction.js).
   replyStyle: { en: 'free', id: 'free' },
   // In the "reaction" style the story never waits longer than this for the model.
   reactionBudgetMs: 1500,
@@ -92,6 +96,8 @@ export class CallSession {
     this.overNoted = null;        // the reply for which "he talks over Kancil" is already in the notes
     this.lostTimer = null;
     this.lostWords = 0;
+    this.lineErrorAt = null;      // when Twilio last reported that something of its own failed
+    this.providers = { transcriptionProvider: this.cfg.speechToText }; // as Twilio names them, once it does
     this.abort = null;
     this.turn = Promise.resolve();
     this.recorded = false;
@@ -109,7 +115,7 @@ export class CallSession {
       case 'prompt': return this._onPrompt(msg);
       case 'interrupt': return this._onInterrupt(msg);
       case 'dtmf': return this._onDtmf(msg);
-      case 'error': this.log('twilio_error', { description: msg.description }); return Promise.resolve();
+      case 'error': this.lineErrorAt = this.now(); this.log('twilio_error', { description: msg.description }); return Promise.resolve();
       case 'info': this._onInfo(msg); return Promise.resolve();
       default: return Promise.resolve();
     }
@@ -281,6 +287,7 @@ export class CallSession {
    * that his turn is over, not at his last word, so `waitsMs` is our part of the wait only.
    */
   _onInfo(msg) {
+    if (msg.name === 'configUpdated') { this._onProviders(msg.value); return; }
     const kancil = msg.name === 'agentSpeaking';
     if ((!kancil && msg.name !== 'clientSpeaking') || !['on', 'off'].includes(msg.value)) return;
     const on = msg.value === 'on';
@@ -300,14 +307,40 @@ export class CallSession {
   }
 
   /**
+   * events="config-updated" (Twilio): the speech providers of this call, once at its start and again when a backup has
+   * taken over (twiml.js, failover). Recognition starts afresh then, and what he said in the meantime is lost: when it is
+   * his turn, Kancil asks him to say it again.
+   */
+  _onProviders(value) {
+    const list = [value?.language ?? []].flat().filter((l) => l && typeof l === 'object');
+    const now = {};
+    for (const key of ['transcriptionProvider', 'speechModel', 'ttsProvider', 'voice']) {
+      const found = list.find((l) => typeof l[key] === 'string')?.[key];
+      if (found) now[key] = found.slice(0, 60);
+    }
+    const was = this.providers;
+    const changed = Object.keys(now).filter((k) => was[k] && was[k].toLowerCase() !== now[k].toLowerCase());
+    this.providers = { ...was, ...now };
+    this.log('providers', { ...now, ...(changed.length ? { changed } : {}) });
+    if (changed.includes('transcriptionProvider') && this._kancilMustBeDone()) this._wordsLost('backup', true);
+  }
+
+  /** Without speaker events nobody tells us when he has finished; then the length of what he said has to do. */
+  _kancilMustBeDone() {
+    if (!this.lastReply) return false;
+    return this.hearsProgress ? !this.kancilBusy : this.now() - this.kancilSince > this.lastReply.text.length * this.cfg.endDelayMsPerChar;
+  }
+
+  /**
    * Live call, 23 Dec 2026, 14.23 WIB: he said "No." over Kancil's last word. Twilio reported that he spoke, no words
    * followed, and both of them waited for three seconds. In the sixteen other turns of three calls the words came
    * within 3 ms of "clientSpeaking off".
    */
-  _wordsLost(by) {
+  _wordsLost(by, kancilIsDone = false) {
     this.partialNoted = false;
     this.twilioHears = false;
     if (this.held) { this.held.end(true); return; } // he had already said something: answer that
+    if (kancilIsDone) this.kancilBusy = false;
     if (!this.game || !this._isHisTurn() || this.lostWords >= this.cfg.lostWordsMax) return;
     const beat = this.game.onLostWords();
     if (!beat) return;
@@ -401,7 +434,7 @@ export class CallSession {
   async _speak(beat, callerText, ctl) {
     if (ctl.signal.aborted && !beat.ended) return;
     this.stats.turns += 1;
-    if (beat.lang === 'en' && this.cfg.replyStyle?.en === 'reaction') return this._speakReaction(beat, callerText, ctl);
+    if (this.cfg.replyStyle?.[beat.lang] === 'reaction') return this._speakReaction(beat, callerText, ctl);
     const messages = buildMessages({ beat, history: this.history, callerText });
     const splitter = new SentenceSplitter(beat.lang, { englishAddress: beat.lang === 'en' });
     const spoken = [];
@@ -515,7 +548,7 @@ export class CallSession {
       const timer = setTimeout(() => { late = true; both.abort(new Error('reaction budget used up')); }, this.cfg.reactionBudgetMs);
       try {
         const messages = buildReactionMessages({ beat, text: callerText, next, turns: this.turns });
-        const splitter = new SentenceSplitter(beat.lang, { englishAddress: true });
+        const splitter = new SentenceSplitter(beat.lang, { englishAddress: beat.lang === 'en' });
         for await (const chunk of this.llm.stream({ messages, beat, signal, info, text: callerText })) {
           if (signal.aborted) break;
           if (firstTokenMs === null) firstTokenMs = performance.now() - t0;
@@ -534,7 +567,8 @@ export class CallSession {
       }
       if (ctl.signal.aborted) return; // barge-in or a newer turn: nothing was sent yet, so nothing was said
       const spoken = got
-        .map((s) => dropRepeatedAddress(s.replace(/^(?:Sang )?Kancil(?: says)?[,:]\s+/i, ''), { seen: true, lang: 'en' }));
+        .map((s) => s.replace(/^(?:Sang )?Kancil(?: says| bilang| berkata)?[,:]\s+/i, ''))
+        .map((s) => dropRepeatedAddress(beat.lang === 'id' ? harmonizeIndonesian(s) : s, { seen: true, lang: beat.lang }));
       const verdict = gateReaction(spoken, { callerText, next, said: this.saidLeads, beat });
       if (verdict.dropped.length) {
         this.stats.gateDrops += verdict.dropped.length;
@@ -557,7 +591,7 @@ export class CallSession {
     if (lead) this.saidLeads.add(leadKey(lead));
     lead = trimCry(lead, next);
     const text = [lead, sanitizeForSpeech(next, beat.lang)].filter(Boolean).join(' ');
-    this.send(textMessage(text, true, this.cfg.emitLang ? { lang: this.cfg.bcp47.en } : {}));
+    this.send(textMessage(text, true, this.cfg.emitLang ? { lang: this.cfg.bcp47[beat.lang] } : {}));
     this._sent(beat, lead, text);
 
     this.turns.push({ he: callerText, lead, next });
@@ -594,7 +628,10 @@ export class CallSession {
     if (this.recorded || !this.game) return;
     this.recorded = true;
     const result = this.game.result();
-    this.memory.recordCall(this.from, result);
+    if (!this.game.ended && this.lineErrorAt !== null && this.now() - this.lineErrorAt < this.cfg.lineErrorMs) {
+      // The line broke. Kancil must not say "You hung up on me!" next time, so this call never happened.
+      result.ending = 'line_broke';
+    } else this.memory.recordCall(this.from, result);
     this.log('call_end', { ...result, llm: this.llm.name, llmFallbacks: this.stats.llmFallbacks, gateDrops: this.stats.gateDrops, waitsMs: [...this.stats.waitsMs] });
   }
 

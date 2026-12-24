@@ -8,6 +8,8 @@ const esc = (s) => String(s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
+const BACKUP_ATTRS = ['transcriptionProvider', 'speechModel', 'ttsProvider', 'voice'];
+
 /**
  * @param {object} o
  * @param {string} o.wsUrl        public wss:// URL of our relay socket (includes secret path token)
@@ -19,11 +21,13 @@ const esc = (s) => String(s)
  * @param {number} [o.eotThreshold] with Flux: how sure it must be that he has finished (0.5 to 0.9)
  * @param {boolean} [o.partialPrompts] with Flux: also send what was heard so far, marked last=false
  * @param {string} [o.hints] comma-separated words the caller is likely to say
- * @param {string} [o.events] extra messages to receive, for example "speaker-events"
+ * @param {string} [o.events] extra messages to receive, space-separated, for example "speaker-events config-updated"
+ * @param {object} [o.failover] what takes over when the first speech provider fails: { transcriptionProvider, speechModel,
+ *                 ttsProvider, voice }. What is left out is Twilio's own choice for the language; {} leaves out everything.
  * @param {string} [o.welcomeGreeting]
  * @param {object} [o.customParameters] passed through to the setup message
  */
-export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvider = 'ElevenLabs', transcriptionProvider, speechModel, speechTimeout, eotThreshold, partialPrompts, hints, events, welcomeGreeting, customParameters = {} }) {
+export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvider = 'ElevenLabs', transcriptionProvider, speechModel, speechTimeout, eotThreshold, partialPrompts, hints, events, welcomeGreeting, failover, customParameters = {} }) {
   if (!wsUrl) throw new TypeError('wsUrl is required');
   const attrs = [
     `url="${esc(wsUrl)}"`,
@@ -43,11 +47,14 @@ export function conversationRelayTwiml({ wsUrl, lang = 'id-ID', voice, ttsProvid
   const params = Object.entries(customParameters)
     .map(([k, v]) => `      <Parameter name="${esc(k)}" value="${esc(v)}"/>`)
     .join('\n');
+  // https://www.twilio.com/docs/voice/conversationrelay/provider-failover: one <Language> for each language to protect
+  const backup = failover && [`code="${esc(lang)}"`, ...BACKUP_ATTRS.filter((k) => failover[k]).map((k) => `${k}="${esc(failover[k])}"`)].join(' ');
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<Response>',
     '  <Connect>',
     `    <ConversationRelay ${attrs.join(' ')}>`,
+    ...(backup ? ['      <Failover>', `        <Language ${backup}/>`, '      </Failover>'] : []),
     ...(params ? [params] : []),
     '    </ConversationRelay>',
     '  </Connect>',

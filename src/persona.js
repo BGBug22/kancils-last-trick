@@ -260,6 +260,10 @@ export const LINES = {
     switch: ['Ya sudah, lupakan yang tadi.', 'Eh, tunggu. Yang tadi tidak usah dipikirkan.', 'Hmm, bukan itu. Dengar yang ini saja.'],
     last: 'Ampun, ampun.',
     concede: 'Aduh, aku menyerah. Kamu menang, Pak Buaya, dan akalku sudah habis. Kamu buaya paling cerdik di sungai ini. Tolong bilang ke hewan lain aku juga cerdik, ya.',
+    concedeAgain: [
+      'Ampun, itu tadi cerita terakhirku. Kamu menang lagi, Pak Buaya. Tidak ada yang secerdik kamu di sungai ini. Bilang saja aku kalah sambil tetap cerewet.',
+      'Cukup, cukup. Kamu menang, Pak Buaya. Harusnya aku tidak usah menyeberang tadi. Tolong bilang ke para monyet, aku berani sampai akhir.',
+    ],
     timeUp: 'Wah, air pasang datang, Pak Buaya! Kamu tidak jadi makan, aku tidak jadi kabur. Telepon aku lagi, ya, nanti kita lanjutkan.',
     nudge: ['Pak Buaya? Kamu masih di sana?', 'Halo? Kamu ditelan sungai, ya?', 'Pak Buaya, bilang sesuatu dong.'],
     pardon: ['Hah? Jangan bicara dengan mulut penuh, Pak Buaya. Tadi bilang apa?', 'Apa, apa? Sungainya berisik sekali. Coba bilang sekali lagi!', 'Telingaku lebar, tapi yang tadi tidak kedengaran. Bilang apa?'],

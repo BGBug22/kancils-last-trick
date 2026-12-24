@@ -109,7 +109,7 @@ test('Indonesian calls get the same second chance', async () => {
   await c.start(); await c.say('Halo.'); await c.say('Tidak.'); await c.cut(''); await c.say('Hmm.'); c.s.close();
   assert.equal(c.beats().at(-1), 'retell');
   assert.match(c.texts().at(-1), /^(?:Eh, eh|Wah, wah|Sebentar)/);
-  assert.match(c.texts().at(-1), /jahe dan garam/);
+  assert.match(c.texts().at(-1), /jahe sama garam/);
   for (const lang of ['en', 'id']) {
     const note = directorNote({ kind: 'retell', lang, trick: by('ginger-salt', lang), mood: 'nervous', round: 2 });
     assert.doesNotMatch(note, /undefined|null| {2}/); assert.ok(note.includes(by('ginger-salt', lang).pitch));

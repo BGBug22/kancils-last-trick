@@ -56,15 +56,17 @@ test('the model is told what happened last time as well, in both languages', () 
 });
 
 test('losing to the same caller again gets a new goodbye that still says who won', () => {
-  const lines = [0, 1, 2].map((crocWins) => concedeLine({ lang: 'en', memory: { crocWins } }));
-  assert.equal(new Set(lines).size, 3);
-  for (const line of lines) {
-    assert.equal(sanitizeForSpeech(line), line);
-    assert.equal((line.match(/Mister Crocodile/g) ?? []).length, 1, line);
-    assert.ok(gateReply(line.split(/(?<=[.!?])\s+/), { kind: 'concede', lang: 'en' }).ok, line);
+  for (const [lang, name] of [['en', /Mister Crocodile/g], ['id', /Pak Buaya/g]]) {
+    const lines = [0, 1, 2].map((crocWins) => concedeLine({ lang, memory: { crocWins } }));
+    assert.equal(new Set(lines).size, 3);
+    for (const line of lines) {
+      assert.equal(sanitizeForSpeech(line, lang), line);
+      assert.equal((line.match(name) ?? []).length, 1, line);
+      assert.ok(gateReply(line.split(/(?<=[.!?])\s+/), { kind: 'concede', lang }).ok, line);
+    }
+    assert.equal(concedeLine({ lang, memory: {} }), LINES[lang].concede);
+    assert.equal(scriptedLine({ kind: 'concede', lang, memory: { crocWins: 3 } }), LINES[lang].concede);
   }
-  assert.equal(concedeLine({ lang: 'en', memory: {} }), LINES.en.concede);
-  assert.equal(scriptedLine({ kind: 'concede', lang: 'id', memory: { crocWins: 2 } }), LINES.id.concede);
 });
 
 test('the story on the table is remembered with the ending, not the phone number', () => {

@@ -8,7 +8,9 @@
 //
 // The reaction is optional by design. If it is late, missing or bad, an authored one takes its place
 // and the story goes on: a slow or exhausted free model quota never becomes silence on the line.
-// English only for now; Indonesian calls keep the "free" style.
+//
+// Indonesian calls work the same way since 24 Dec 2026. In two live calls of that day the model still wrote whole
+// Indonesian replies, and six of nine had a broken sentence ("Aku terjebak di kaki kamu": "I am trapped in your leg").
 
 import { pressLine, concedeLine } from './persona.js';
 
@@ -34,34 +36,50 @@ const QUESTION = /\?\s*$|^(?:(?:so|and|but|well|hmm|oh|wait)[, ]+)*(?:who|what|w
 const THREAT = /\b(?:eat|eating|bite|biting|hungry|dinner|lunch|breakfast|snack|meal|tasty|delicious|yummy|swallow\w*|chew\w*|taste|teeth)\b/i;
 const GREETING = /^(?:hello|hi|hey|good (?:morning|afternoon|evening)|greetings)\b/i;
 const JUST_HELLO = /^(?:(?:hello|hi|hey|good (?:morning|afternoon|evening)|greetings)\W*)+$/i;
+const HEARD = {
+  en: { OUTSIDE, DISBELIEF, QUESTION, THREAT, GREETING, JUST_HELLO },
+  id: {
+    OUTSIDE: /\b(?:robot|komputer|mesin|aplikasi|internet|website|twilio|chat ?bot|buatan|a\.?i\.?|manusia|orang (?:asli|beneran|sungguhan)|prompt|instruksi|program(?:mer)?|ponsel|hp|bola|presiden|film|email|inggris|jakarta)\b/i,
+    DISBELIEF: /\b(?:bohong\w*|boong|berbohong|dusta|tipu\w*|menipu\w*|ditipu|tertipu|ketipu|akal-akalan\w*|akalmu|percaya|ngibul|ngarang|mengarang|omong kosong|masa sih|masak sih|yang benar saja|bercanda|palsu|halah)\b/i,
+    QUESTION: /\?\s*$|^(?:(?:terus|lalu|jadi|tapi|nah|hmm|oh|eh|lho|loh)[, ]+)*(?:siapa|apa|apakah|apanya|kenapa|mengapa|bagaimana|gimana|di ?mana|ke ?mana|dari ?mana|mana|kapan|berapa|kok|bisakah|bolehkah|maksudnya|maksudmu)\b|^beberapa(?: \S+){1,2}$/i, // "Berapa temanku?" was heard as "Beberapa temanku."
+    THREAT: /\b(?:makan|kumakan|memakan\w*|dimakan|santap|kusantap|telan|kutelan|gigit|kugigit|menggigit|kunyah|kukunyah|lapar|laper|sarapan|enak|lezat|gurih|perutku|gigiku)\b/i,
+    GREETING: /^(?:halo|hallo|hai|hei|hey|hello|permisi|assalam\w*|selamat (?:pagi|siang|sore|malam)|kamu lagi|ketemu lagi)\b/i,
+    JUST_HELLO: /^(?:(?:halo|hallo|hai|hei|hey|hello|permisi|assalam\w*|selamat (?:pagi|siang|sore|malam)|(?:sang )?kancil)\W*)+$/i,
+  },
+};
 
 /** What sort of thing did he just say? Only steers the tone; the rules of the game never look at this. */
-export function heardAs(text, intent = 'neutral') {
+export function heardAs(text, intent = 'neutral', lang = 'en') {
   const s = String(text).trim();
+  const h = HEARD[lang] ?? HEARD.en;
   if (staged(s)) return intent === 'resist' ? 'refusal' : 'other';
-  if (JUST_HELLO.test(s)) return 'greeting'; // speech-to-text writes "Hello?" for a hesitant hello
-  if (OUTSIDE.test(s)) return 'outside';
-  if (DISBELIEF.test(s)) return 'disbelief';
-  if (QUESTION.test(s)) return 'question';
-  if (THREAT.test(s)) return 'threat';
-  if (GREETING.test(s) && words(s) <= 4) return 'greeting';
+  if (h.JUST_HELLO.test(s)) return 'greeting'; // speech-to-text writes "Hello?" for a hesitant hello
+  if (h.OUTSIDE.test(s)) return 'outside';
+  if (h.DISBELIEF.test(s)) return 'disbelief';
+  if (h.QUESTION.test(s)) return 'question';
+  if (h.THREAT.test(s)) return 'threat';
+  if (h.GREETING.test(s) && words(s) <= 4) return 'greeting';
   return intent === 'resist' ? 'refusal' : 'other';
 }
+
+/** From this many words on, an answer that is no question goes to the model too. */
+const WORTH_ASKING = { en: 4, id: 6 };
 
 /**
  * A bare "No." or "Hello." gives a model nothing to work with, and the free plan allows only a hundred
  * requests a day per model (Groq docs, 23 Dec 2026). Those get an authored reaction at once, with no wait.
  * So does a bare "Why?": each story has its own answer ready, and it fits better than an improvised one.
  * And when he talked over a new story, "One moment, please!" is the whole reaction.
+ * In Indonesian it takes a question or a longer sentence: the authored answers are simply better there.
  */
 export function needsModel(beat, text, said = new Set()) {
   if (!REACTS.has(beat.kind) || beat.kind === 'retell') return false;
   const s = String(text ?? '').trim();
   if (!s || staged(s)) return false;
-  const kind = heardAs(s, beat.intent);
+  const kind = heardAs(s, beat.intent, beat.lang);
   if (kind === 'greeting') return false;
   if (kind === 'question' && words(s) <= 2 && storyAnswer(beat, said)) return false;
-  return kind === 'question' || kind === 'outside' || words(s) >= 4;
+  return kind === 'question' || kind === 'outside' || words(s) >= (WORTH_ASKING[beat.lang] ?? WORTH_ASKING.en);
 }
 
 /** Authored reactions: for bare answers, and whenever the model is late, silent or rejected. */
@@ -124,6 +142,65 @@ export const LEADS = {
   ],
 };
 
+export const LEADS_ID = {
+  greeting: [
+    'Halo! Kuat sekali gigitanmu.',
+    'Oh, halo! Sopan sekali, padahal kakiku masih kamu gigit.',
+    'Halo! Sungainya bagus, cuma giginya kebanyakan.',
+    'Halo, halo. Gigitnya bisa pelan sedikit?',
+  ],
+  question: [
+    'Pertanyaan bagus, untung kamu tanya.',
+    'Wah, buaya yang suka berpikir. Aku suka itu.',
+    'Ssst, jangan keras-keras, nanti kuceritakan.',
+  ],
+  threat: [
+    'Makan aku? Aku ini cuma lutut sama telinga.',
+    'Gigi sebesar itu buat camilan sekecil aku?',
+    'Jangan sekarang, aku belum mandi, lho!',
+  ],
+  disbelief: [
+    'Aku? Aku kan cuma mau menolong.',
+    'Aduh, itu lebih sakit dari gigitanmu.',
+    'Curigaan sekali. Memangnya siapa yang pernah membohongimu?',
+    'Mata sekecil ini mana bisa bohong?',
+    'Aku ini terlalu kecil untuk berbohong.',
+  ],
+  refusal: [
+    'Cepat sekali jawabnya. Dipikir dulu, dong.',
+    'Tidak? Padahal aku sudah sopan begini.',
+    'Badanmu besar, tapi jawabanmu pendek sekali.',
+    'Kamu memang pelit kata, ya.',
+    'Hmm, nenekku pernah cerita soal kamu.',
+  ],
+  outside: [
+    'Kata apa itu? Bisa dimakan?',
+    'Maaf, aku cuma tahu sungai sama pohon.',
+    'Telingamu kemasukan air, ya?',
+  ],
+  other: [
+    'Sebentar, dengarkan aku dulu.',
+    'Kelihatannya kamu ini buaya yang bijak.',
+    'Nah, begitu dong, didengarkan. Aku suka.',
+    'Dengar baik-baik, ini penting.',
+  ],
+  cut: [
+    'Eh, eh, biar aku selesai dulu!',
+    'Sebentar, sebentar, aku belum selesai!',
+    'Wah, tunggu dulu, satu kalimat lagi!',
+  ],
+  drop: [
+    'Ya sudah, lupakan yang tadi.',
+    'Hmm, bukan itu. Dengar yang ini saja.',
+    'Aduh, kamu susah sekali dibujuk.',
+  ],
+  last: [
+    'Ampun, ampun. Napasku sudah habis.',
+    'Aduh, baru kali ini ketemu buaya setangguh kamu.',
+    'Sudah, sudah. Aku capek sekali.',
+  ],
+};
+
 const plain = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
 
 /** The story's own answer to a question about it, once per call. */
@@ -141,13 +218,14 @@ function storyAnswer(beat, said) {
  */
 export function authoredLead(beat, text, said = new Set()) {
   if (!REACTS.has(beat.kind)) return '';
-  const kind = heardAs(text, beat.intent);
+  const kind = heardAs(text, beat.intent, beat.lang);
   const answer = kind === 'question' ? storyAnswer(beat, said) : '';
   if (answer) return answer;
-  let pool = LEADS[kind];
-  if (beat.kind === 'fluster' || beat.kind === 'retell') pool = LEADS.cut;
-  else if (kind === 'refusal' && beat.kind === 'last_trick') pool = LEADS.last;
-  else if (kind === 'refusal' && beat.kind === 'switch') pool = [...LEADS.refusal, ...LEADS.drop];
+  const leads = beat.lang === 'id' ? LEADS_ID : LEADS;
+  let pool = leads[kind];
+  if (beat.kind === 'fluster' || beat.kind === 'retell') pool = leads.cut;
+  else if (kind === 'refusal' && beat.kind === 'last_trick') pool = leads.last;
+  else if (kind === 'refusal' && beat.kind === 'switch') pool = [...leads.refusal, ...leads.drop];
   const start = (beat.memory?.calls ?? 0) * 3 + (beat.round ?? 1) + (beat.pressCount ?? 0);
   for (let i = 0; i < pool.length; i += 1) {
     const line = pool[(start + i) % pool.length];
@@ -204,8 +282,91 @@ const EXAMPLES = [
   ['question', 'Does it hurt?', 'Only when you smile like that.'],
 ];
 
-function examplesFor(kind, text, turn) {
-  const usable = EXAMPLES.filter(([, he]) => plain(he) !== plain(text));
+const EN = {
+  SYSTEM, KIND_NOTE, MOOD, EXAMPLES,
+  tone: (he, you) => `he says "${he}", you say "${you}"`,
+  newStory: 'Your next line starts a story he has not heard yet, so do not mention anything from it.',
+  pitch: 'These are his first words to you.',
+  press: 'You are in the middle of telling him this.',
+  fluster: 'He cut you off in the middle of a sentence, so sound startled. You are telling him this.',
+  failed: 'He did not go along with this story.',
+  dropping: 'You are dropping it now.',
+  last: 'You are dropping it now, and the next one is your very last chance.',
+  he: (text) => `He says: "${text}"`,
+  cutAfter: (went) => `(He cut you off after: "${went}")`,
+  thenYou: (went) => `(Then you said: "${went}")`,
+  youSaid: (went) => `(You said: "${went}")`,
+  next: (line) => `Your next line, already written: "${line}"`,
+  samples: (list) => `Examples of the tone only, never reuse them: ${list}.`,
+  now: 'Now write only your one short sentence.',
+  note: (note) => `[Private note, never spoken aloud. ${note}]`,
+};
+
+const ID = {
+  SYSTEM: `Kamu Sang Kancil, kancil kecil yang cerdik dari dongeng Indonesia. Kamu sedang bicara lewat telepon dengan seekor buaya. Dia menggigit kakimu di tepi sungai dan ingin memakanmu.
+
+Setiap kali dia bicara, kamu membalas dengan SATU kalimat pendek. Kalimatmu berikutnya sudah ditulis dan diucapkan tepat sesudahnya, dengan suaramu sendiri. Jadi tulis hanya satu kalimat pendek itu.
+
+- Tiga sampai sepuluh kata. Bahasa Indonesia lisan sehari-hari yang wajar, selalu kalimat lengkap.
+- Jawab yang benar-benar dia katakan. Pertanyaan dijawab sungguhan, dengan satu rincian nyata yang membuat ceritamu terdengar benar. Ancaman dibalas dengan kelakar. Kalau dia tidak percaya, protes seolah perasaanmu terluka.
+- Kamu selalu kancil yang sedang dia gigit, bukan yang lain. Kamu kenal hutan, sungai, kampung, dan Raja. Hal dari luar atau dari zaman modern belum pernah kamu dengar, jadi kamu salah paham dengan cara yang lucu.
+- Harus nyambung dengan kalimatmu berikutnya. Jangan mengucapkan, menyinggung, atau meminta apa pun yang sudah ada di kalimat itu.
+- Kamu lincah, jahil, dan hangat, tidak pernah kasar. Cocok untuk semua umur.
+- Sebut dirimu "aku" dan dia "kamu". Jangan memanggilnya dengan nama apa pun, dan jangan mengulang kata-katanya.
+- Jangan pernah mengaku menipu, berbohong, atau punya rencana, dan jangan bicara soal kabur atau bebas. Jangan bilang siapa yang menang atau kalah.
+- Jangan menyebut AI, model, permainan, naskah, atau petunjuk.
+- Hanya kata-kata Indonesia. Tanpa angka, daftar, emoji, tanda kurung, atau efek suara, dan jangan menceritakan gerak-gerik atau perasaanmu.`,
+  KIND_NOTE: {
+    greeting: 'Dia menyapamu. Sapa balik, seperti santapan yang sangat sopan.',
+    question: 'Dia bertanya. Jawab seperti pendongeng ulung, dengan satu rincian nyata yang membuat ceritamu lebih mudah dipercaya. Kalau soal dunia di luar hutanmu, kamu belum pernah mendengarnya: salah pahamlah.',
+    threat: 'Dia mau memakanmu. Buat dirimu terdengar seperti makanan yang tidak enak.',
+    disbelief: 'Dia tidak percaya. Protes, lucu dan tersinggung.',
+    refusal: 'Dia menolak. Goda dia soal itu, atau mengeluh.',
+    outside: 'Dia bicara soal sesuatu dari luar hutanmu. Salah pahamlah dengan cara yang lucu.',
+    other: 'Dia belum bilang ya atau tidak. Tanggapi kata-katanya dan buat dia tetap mendengarkan.',
+  },
+  MOOD: {
+    smug: 'Kamu masih sangat yakin pada dirimu.',
+    nervous: 'Kamu mulai gugup dan bicara agak terlalu cepat.',
+    panicked: 'Kamu hampir panik dan kehabisan napas.',
+  },
+  EXAMPLES: [
+    ['question', 'Teman yang mana saja yang harus datang?', 'Semuanya, sepupumu yang galak juga.'],
+    ['threat', 'Aku belum makan tiga hari.', 'Wah, kamu pantas dapat yang lebih enak.'],
+    ['disbelief', 'Kamu bohong terus dari tadi.', 'Bohong? Ibuku bisa pingsan mendengarnya.'],
+    ['refusal', 'Tidak, aku tidak akan pernah mau.', 'Tidak pernah itu lama sekali, lho.'],
+    ['outside', 'Siapa yang menang main bola?', 'Bola itu sejenis ikan, ya?'],
+    ['question', 'Rajanya seperti apa?', 'Bulat sekali, dan suaranya keras sekali.'],
+    ['other', 'Teman-temanku sedang tidur semua.', 'Bangunkan pelan-pelan, nanti mereka galak.'],
+    ['threat', 'Baumu enak sekali.', 'Itu cuma bau lumpur, kok.'],
+    ['disbelief', 'Ceritamu aneh.', 'Cerita aneh biasanya yang paling benar.'],
+    ['refusal', 'Diam dan jangan bergerak.', 'Aku memang cerewet kalau digigit.'],
+    ['question', 'Kenapa kamu yang dikirim?', 'Soalnya yang lain sudah sembunyi duluan.'],
+    ['greeting', 'Selamat malam, Kancil.', 'Selamat malam! Sopan sekali gigitanmu.'],
+    ['other', 'Aku dengarkan.', 'Bagus, soalnya aku bicaranya cepat.'],
+    ['question', 'Sakit tidak?', 'Cuma kalau kamu senyum begitu.'],
+  ],
+  tone: (he, you) => `dia bilang "${he}", kamu bilang "${you}"`,
+  newStory: 'Kalimatmu berikutnya memulai cerita yang belum dia dengar, jadi jangan menyebut apa pun dari situ.',
+  pitch: 'Ini kata-kata pertamanya kepadamu.',
+  press: 'Kamu sedang di tengah menceritakan ini.',
+  fluster: 'Dia memotongmu di tengah kalimat, jadi terdengarlah kaget. Kamu sedang menceritakan ini.',
+  failed: 'Dia tidak termakan cerita ini.',
+  dropping: 'Kamu meninggalkannya sekarang.',
+  last: 'Kamu meninggalkannya sekarang, dan yang berikutnya kesempatan terakhirmu.',
+  he: (text) => `Dia bilang: "${text}"`,
+  cutAfter: (went) => `(Dia memotongmu sesudah: "${went}")`,
+  thenYou: (went) => `(Lalu kamu bilang: "${went}")`,
+  youSaid: (went) => `(Kamu bilang: "${went}")`,
+  next: (line) => `Kalimatmu berikutnya, sudah ditulis: "${line}"`,
+  samples: (list) => `Contoh nadanya saja, jangan dipakai lagi: ${list}.`,
+  now: 'Sekarang tulis hanya satu kalimat pendekmu.',
+  note: (note) => `[Catatan rahasia, jangan diucapkan. ${note}]`,
+};
+const TALK = { en: EN, id: ID };
+
+function examplesFor(T, kind, text, turn) {
+  const usable = T.EXAMPLES.filter(([, he]) => plain(he) !== plain(text));
   const same = usable.filter(([k]) => k === kind);
   const others = usable.filter(([k]) => k !== kind);
   const pick = [
@@ -213,18 +374,16 @@ function examplesFor(kind, text, turn) {
     others[turn % others.length],
     others[(turn + 4) % others.length],
   ];
-  return pick.map(([, he, you]) => `he says "${he}", you say "${you}"`).join('; ');
+  return pick.map(([, he, you]) => T.tone(he, you)).join('; ');
 }
 
-const NEW_STORY = 'Your next line starts a story he has not heard yet, so do not mention anything from it.';
-
-function situation(beat) {
+function situation(T, beat) {
   switch (beat.kind) {
-    case 'pitch': return `These are his first words to you. ${NEW_STORY}`;
-    case 'press': return `You are in the middle of telling him this. ${beat.trick.premise}`;
-    case 'fluster': return `He cut you off in the middle of a sentence, so sound startled. You are telling him this. ${beat.trick.premise}`;
-    case 'switch': return `He did not go along with this story. ${beat.failedTrick?.premise ?? ''} You are dropping it now. ${NEW_STORY}`;
-    case 'last_trick': return `He did not go along with this story. ${beat.failedTrick?.premise ?? ''} You are dropping it now, and the next one is your very last chance. ${NEW_STORY}`;
+    case 'pitch': return `${T.pitch} ${T.newStory}`;
+    case 'press': return `${T.press} ${beat.trick.premise}`;
+    case 'fluster': return `${T.fluster} ${beat.trick.premise}`;
+    case 'switch': return `${T.failed} ${beat.failedTrick?.premise ?? ''} ${T.dropping} ${T.newStory}`;
+    case 'last_trick': return `${T.failed} ${beat.failedTrick?.premise ?? ''} ${T.last} ${T.newStory}`;
     default: return '';
   }
 }
@@ -240,35 +399,36 @@ const quote = (s, max) => String(s).replace(/["“”]/g, "'").replace(/\s+/g, '
  * @param {{he:string, lead:string, next:string, heard?:string}[]} [o.turns] earlier turns of this call
  */
 export function buildReactionMessages({ beat, text, next, turns = [] }) {
-  const messages = [{ role: 'system', content: SYSTEM }];
+  const T = TALK[beat.lang] ?? EN;
+  const messages = [{ role: 'system', content: T.SYSTEM }];
   // Earlier turns keep the shape "he speaks, you answer in one sentence", so the model keeps to that shape.
   let before = '';
   for (const t of turns.slice(-4)) {
     const went = quote(t.heard ?? t.next, 220);
     if (t.lead && t.he && !staged(t.he)) {
-      messages.push({ role: 'user', content: `${before}He says: "${quote(t.he, 200)}"` }, { role: 'assistant', content: t.lead });
-      before = t.heard ? `(He cut you off after: "${went}")\n` : `(Then you said: "${went}")\n`;
+      messages.push({ role: 'user', content: `${before}${T.he(quote(t.he, 200))}` }, { role: 'assistant', content: t.lead });
+      before = `${t.heard ? T.cutAfter(went) : T.thenYou(went)}\n`;
     } else {
-      before += `(You said: "${went}")\n`;
+      before += `${T.youSaid(went)}\n`;
     }
   }
-  const kind = heardAs(text, beat.intent);
+  const kind = heardAs(text, beat.intent, beat.lang);
   const turn = (beat.memory?.calls ?? 0) * 5 + (beat.round ?? 1) * 2 + (beat.pressCount ?? 0);
   const note = [
-    KIND_NOTE[kind],
-    situation(beat),
-    MOOD[beat.mood] ?? '',
-    `Your next line, already written: "${next}"`,
-    `Examples of the tone only, never reuse them: ${examplesFor(kind, text, turn)}.`,
-    'Now write only your one short sentence.',
+    T.KIND_NOTE[kind],
+    situation(T, beat),
+    T.MOOD[beat.mood] ?? '',
+    T.next(next),
+    T.samples(examplesFor(T, kind, text, turn)),
+    T.now,
   ].filter(Boolean).join(' ');
-  messages.push({ role: 'user', content: `${before}He says: "${quote(text, 300)}"\n\n[Private note, never spoken aloud. ${note}]` });
+  messages.push({ role: 'user', content: `${before}${T.he(quote(text, 300))}\n\n${T.note(note)}` });
   return messages;
 }
 
 /** "Aduh, not even one song?" before "Aduh, I give up.": say the cry once. */
 export function trimCry(lead, next) {
-  const cry = /^(Aduh|Ampun|Wah|Ha|Eh|Ssst)\b/i.exec(next)?.[1];
+  const cry = /^(Aduh|Ampun|Wah|Ha|Eh|Ssst|Lho)\b/i.exec(next)?.[1];
   if (!cry) return lead;
   const out = lead.replace(new RegExp(`^${cry}(?:, ${cry})*[,!.]\\s+`, 'i'), '');
   return out ? out[0].toUpperCase() + out.slice(1) : lead;

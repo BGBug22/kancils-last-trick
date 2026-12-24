@@ -5,11 +5,12 @@
 // it say "You cut him off" ten times too often, and "Your turn, Mister Crocodile" not once.
 
 const WORD = {
+  call_start: () => 'open', // changes nothing in the picture: the page learns that Kancil was on the line at all
   speaking: ({ who, on }) => (who === 'kancil' ? (on ? 'talk' : 'done') : on ? 'hear' : null),
   partial: () => 'hear',
   caller: () => 'think',
   interrupt: () => 'cut',
-  call_end: ({ ending }) => (ending === 'hung_up' ? null : 'end'), // his last line is on its way: no more turns
+  call_end: ({ ending }) => (['hung_up', 'line_broke'].includes(ending) ? null : 'end'), // his last line is on its way: no more turns
 };
 
 export class TurnFeed {

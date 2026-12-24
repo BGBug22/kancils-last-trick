@@ -24,10 +24,13 @@ there is no PSTN phone number. See [Honest limits](#honest-limits).
   Speech recognition is Deepgram via Conversation Relay: Flux for English, `nova-3-general` for Indonesian.
 - **Two-beat opening.** Kancil first plays the caught scene and waits for the crocodile to
   speak; only then does the first trick begin. No instant sales pitch.
-- **Answer first.** He answers what you just said before he goes on. In English, short common lines ("No!", "Why?",
+- **Answer first.** He answers what you just said before he goes on. Short common lines ("No!", "Why?",
   "You are lying!") get an answer written in advance, without a wait. For a free question the language model writes one
   short sentence on the spot. The story line after it is authored and spoken word for word. A slow or exhausted
   model costs a quip, never the story and never a silence.
+- **A lost speech provider does not end the call.** Every call names a backup for speech-to-text and for the voice
+  (`<Failover>` in the TwiML). If Twilio switches while it is your turn, Kancil asks you to say it again. If the line
+  breaks all the same, the page says so and does not claim that you hung up, and Kancil does not hold it against you.
 - **Joking is not losing.** "I will fight him after dinner" borrows Kancil's words without giving in.
   When the rules think you gave in but you did not say so plainly, the model is asked for a second
   opinion. It has a veto and nothing else: it can save the player, never make him lose.
@@ -75,9 +78,10 @@ flowchart LR
   D -.->|whose turn it is<br/>server-sent events| A
 ```
 
-An English reply is `[one answer] + [authored story line]`. A bare "No.", "Hello.", "Why?" or "You are lying."
-gets an authored answer at once, without asking the model. A real question, or anything of four words or more, goes to
-the model. Its answer has a budget of 1.5 seconds and must pass the gate; otherwise an authored answer takes its place.
+A reply is `[one answer] + [authored story line]`. A bare "No.", "Hello.", "Why?" or "You are lying."
+gets an authored answer at once, without asking the model. A real question, or anything of four words or more (six in
+Indonesian), goes to the model. Its answer has a budget of 1.5 seconds and must pass the gate; otherwise an authored
+answer takes its place.
 
 Replies are buffered and sent as a single text token: sentence-by-sentence tokens made the
 synthesized voice drop words mid-reply in live testing.
@@ -92,7 +96,7 @@ synthesized voice drop words mid-reply in live testing.
 | LLM adapter (Groq, OpenAI-compatible) | `src/llm/groq.js`, `src/llm/credential.js` | Streaming. The key is never in a file, argument or log. |
 | Mock LLM | `src/llm/mock.js` | Speaks the scripted lines. Used by the tests, needs no network. |
 | Persona and prompts | `src/persona.js` | English and Indonesian. Openings that recall the last call. |
-| Improvised answer + authored story | `src/reaction.js` | English reply style: what the model may write, and what it may not. |
+| Improvised answer + authored story | `src/reaction.js` | How a reply is made: what the model may write, in each language, and what it may not. |
 | Gate | `src/gate.js` | Drops sentences that are cut off, give the trick away, name the wrong winner, echo the caller or leave the role. |
 | Second opinion | `src/referee.js` | One yes-or-no question before a player loses over a joke. Veto only. |
 | Call page | `public/uji.html`, `src/score.js`, `src/turns.js` | One file: drawings, texts in two languages, the call itself. Works without the score and without the turn feed. |
@@ -122,7 +126,8 @@ the SIL Open Font License.
   Words that got lost on the line do not count either: he asks for them again, at most three times in a call.
 - Kancil has a **confidence** score that sets his mood: `smug`, `nervous` or `panicked`.
   Interrupting him (barge-in) costs him 25 points. Interrupt the same trick twice and he drops it.
-- Endings: `kancil_escaped`, `crocodile_wins`, `time_up` (plus `hung_up` in memory).
+- Endings: `kancil_escaped`, `crocodile_wins`, `time_up` (plus `hung_up` in memory). A call that Twilio itself lost
+  (`line_broke` in the call notes) is not remembered at all.
 - Memory per caller: number of calls, wins and losses, tricks that failed, tricks that worked.
   A trick that failed on a caller is not used on that caller again unless the whole repertoire is exhausted.
   Kancil starts less confident against a caller who has beaten him before.
@@ -160,6 +165,7 @@ npm start                                   # Groq, model openai/gpt-oss-20b
 GROQ_MODEL=qwen/qwen3.8-27b npm start       # another model
 node scripts/transcript.js sim/scripts/resist-en.json en    # one scripted call, transcript + timings
 node scripts/reactions.js                                   # how the model answers 24 typical callers
+node scripts/reactions.js 8000 99 id                        # the same for 16 Indonesian ones
 node scripts/second-opinion.js                              # jokes and real surrenders, with and without the referee
 node scripts/measure-groq.js openai/gpt-oss-20b 5 '{"reasoning_effort":"low","max_tokens":400}' en
 ```
@@ -173,8 +179,9 @@ Environment: `PORT` (8080), `HOST` (127.0.0.1), `DATA_DIR` (`./data`), `DEFAULT_
 `TWILIO_VOICE_ID`, `TWILIO_VOICE_ID_EN` (another voice for English), `STT_EN` (how the end of an
 English turn is found: `flux`, which is also what you get when it is unset, or `default`; both, comma-separated,
 take turns from call to call),
-`REPLY_STYLE_EN` (`free` = replies written entirely by the model, as in Indonesian), `REACTION_BUDGET_MS`
-(default 1500), `SECOND_OPINION_EN` (`0` = off), `KEEP_NOTES_DAYS` (keep the call notes in `DATA_DIR` for so
+`SPEECH_TIMEOUT_ID` (the silence after which an Indonesian turn is over: 600 to 5000 ms, default 1000, or `auto`),
+`SPEECH_BACKUP` (`off` = no backup speech providers), `REPLY_STYLE_EN` and `REPLY_STYLE_ID` (`free` = replies written
+entirely by the model), `REACTION_BUDGET_MS` (default 1500), `SECOND_OPINION_EN` (`0` = off), `KEEP_NOTES_DAYS` (keep the call notes in `DATA_DIR` for so
 many days; unset = memory only, and a kept file is deleted at the next start), `CALL_LANG`, `MAX_CALL_MS`, `MAX_CALLS_PER_HOUR` (per caller, default 6),
 `MAX_GLOBAL_CALLS_PER_HOUR` (all callers together, default 20),
 `MAX_CONCURRENT_CALLS` (default 3), `MAX_CALLS_PER_DAY` (all callers, rolling 24h,
@@ -199,7 +206,8 @@ request, so the real key never enters this process. On another machine it falls 
 Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messages> (page dated 2026-11-18).
 
 - Handled inbound: `setup`, `prompt` (only acted on when `last` is true), `interrupt`
-  (`utteranceUntilInterrupt`, `durationUntilInterruptMs`), `dtmf`, `error`. `info` is accepted and ignored.
+  (`utteranceUntilInterrupt`, `durationUntilInterruptMs`), `dtmf`, `error`, and of `info` the speaker events and
+  `configUpdated` (which speech providers the call uses). Any other `info` is accepted and ignored.
 - Sent outbound: `text` (`token`, `last`, optional `lang`) and `end` (`handoffData` as a JSON string). Nothing else.
 - Each reply is buffered and sent as one `text` message with `last: true` (see Architecture).
 - `test/protocol.test.js` checks the parser against the sample payloads in the docs and checks that
@@ -210,7 +218,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 Latency numbers are from this development machine on 2026-12-12, text only, Groq free tier.
 Test and intent numbers below were re-run 2026-12-22.
 
-- `npm test`: 265 tests, 265 pass, 0 fail (2026-12-23, from a clean clone; mock LLM, no network,
+- `npm test`: 284 tests, 284 pass, 0 fail (2026-12-24, from a clean clone; mock LLM, no network,
   no Groq key needed). `corpus/` and the transcripts named below are tracked in the repo.
 - Caller-intent classifier (`node scripts/intent-accuracy.js`, re-run 2026-12-22 after the
   choice-B fix). "Before" is the first keyword classifier,
@@ -260,6 +268,18 @@ Test and intent numbers below were re-run 2026-12-22.
   crocodile to "hold tight". The other 80 times the player had said something short that has a written answer. Ask real
   questions and you hear more of the model: in the last call three questions got three lines of its own, each
   written in about 0.3 seconds.
+- **One of our calls died by itself.** Of the 24 calls in our notes (23 and 24 Dec 2026) one, an Indonesian one, was closed
+  by Twilio after eleven seconds: "Deepgram connection attempt timed out after 2s". The page would have told the player
+  that he had hung up. Now every call has a backup: Google's recogniser for English, Twilio's own choice for Indonesian. We
+  cannot break Deepgram on purpose, so we have not seen the switch itself; the tests play it with the messages that Twilio
+  documents.
+- **Indonesian calls answer more slowly, and their new wording is untested by ear.** In the one longer live call since the
+  big changes (24 Dec 2026, 12.45 WIB, one player, he won) all seven things he said were answered, after 1.4 to 3.1
+  seconds, 2.1 on average. Most of that is Twilio finding out that he had finished: 0.9 to 1.4 seconds, and once 2.4. The
+  model still wrote whole replies: in that call and the one that died, six of nine had a broken sentence. So Indonesian
+  now works like English: the story is authored, the model only answers questions, and a turn is over after one second of
+  silence at most. Speech-to-text also took a sharp "Tidak!" (no) for "Tiga." (three), so a bare "Tiga." counts as a no,
+  except in the two stories about counting.
 - **His voice drops out on a weak connection.** In a call over weak Wi-Fi with another app busy on the same line
   (23 Dec 2026, 19.15 WIB) it was gone twice for about half a second, reached the phone up to 0.9 seconds later than at
   best, and his answers took 1.9 seconds on average instead of 1.3. The player could not tell whether the phone or the

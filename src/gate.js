@@ -106,31 +106,46 @@ export function gateReply(sentences, beat, callerText = '') {
 // The same idea for the "reaction" style (reaction.js), where the model writes one short sentence
 // and the story line after it is authored. Here a bad sentence is simply left out.
 
-const NOT_FOR_CHILDREN = /\b(?:damn|hell|shit\w*|fuck\w*|bastard|bitch\w*|idiots?|stupid|kill\w*|murder\w*|suicide|sexy?|drunk|dead|die|dying|blood\w*)\b/i;
-const OUT_OF_CHARACTER = /\b(?:a\.?i\.?|language model|assistant|chat ?bot|instructions?|prompt|script(?:ed)?|private note|next line|as (?:sang )?kancil)\b/i;
-const FILLER = new Set('that this with your have will here just they them then than what when from over into like really very only mister crocodile there their were been about would could should some more much'.split(' '));
-const content = (s) => plain(s).split(' ').filter((w) => w.length >= 4 && !FILLER.has(w));
+const EN_NOT_FOR_CHILDREN = /\b(?:damn|hell|shit\w*|fuck\w*|bastard|bitch\w*|idiots?|stupid|kill\w*|murder\w*|suicide|sexy?|drunk|dead|die|dying|blood\w*)\b/i;
+const EN_OUT_OF_CHARACTER = /\b(?:a\.?i\.?|language model|assistant|chat ?bot|instructions?|prompt|script(?:ed)?|private note|next line|as (?:sang )?kancil)\b/i;
+const EN_FILLER = new Set('that this with your have will here just they them then than what when from over into like really very only mister crocodile there their were been about would could should some more much'.split(' '));
+const NOT_FOR_CHILDREN = { en: EN_NOT_FOR_CHILDREN, id: /\b(?:anjing|bangsat|bajingan|brengsek|sialan|goblok|tolol|bodoh|bego|idiot|tai|setan|iblis|mati|mampus|modar|bunuh\w*|membunuh|darah\w*|berdarah|mabuk|telanjang|seks\w*)\b/i };
+const OUT_OF_CHARACTER = { en: EN_OUT_OF_CHARACTER, id: /\b(?:a\.?i\.?|kecerdasan buatan|model bahasa|asisten|chat ?bot|petunjuk|instruksi|naskah|catatan|permainan|game|kalimat berikutnya|sebagai (?:sang )?kancil)\b/i };
+const FILLER = {
+  en: EN_FILLER,
+  id: new Set('yang kamu dari dengan untuk pada akan sudah cuma saja juga lagi tadi nanti sekali kalau tapi jadi bisa semua masih sama buat biar karena soalnya sini sana situ dulu begitu begini sekarang sebentar memang buaya kancil kakiku aku ini itu'.split(' ')),
+};
+const content = (s, lang) => plain(s).split(' ').filter((w) => w.length >= 4 && !FILLER[lang].has(w));
 
 /** True when the sentence tells (part of) the story line that is about to be spoken anyway. */
-function tellsNextLine(sentence, next) {
-  const mine = [...new Set(content(sentence))];
-  const theirs = new Set(content(next));
+function tellsNextLine(sentence, next, lang) {
+  const mine = [...new Set(content(sentence, lang))];
+  const theirs = new Set(content(next, lang));
   const shared = mine.filter((w) => theirs.has(w)).length;
   return shared >= 2 && shared / mine.length >= 0.5;
 }
 
 /** A mouse-deer from a folktale does not know these. If the caller said the word first, he may wonder about it. */
-const MODERN = /\b(?:rubber|plastic|neon|eiffel|paris|london|rome|america|europe|television|tv|phones?|telephones?|internet|websites?|google|computers?|robots?|machines?|cars?|trucks?|trains?|bus(?:es)?|planes?|airplanes?|rockets?|pizzas?|burgers?|coffee|hollywood|movies?|netflix|batter(?:y|ies)|electric\w*|lasers?|disco|football)\b/gi;
-const tooModern = (text, callerText) => {
+const EN_MODERN = /\b(?:rubber|plastic|neon|eiffel|paris|london|rome|america|europe|television|tv|phones?|telephones?|internet|websites?|google|computers?|robots?|machines?|cars?|trucks?|trains?|bus(?:es)?|planes?|airplanes?|rockets?|pizzas?|burgers?|coffee|hollywood|movies?|netflix|batter(?:y|ies)|electric\w*|lasers?|disco|football)\b/gi;
+const MODERN = { en: EN_MODERN, id: /\b(?:karet|plastik|televisi|tv|telepon|ponsel|hp|internet|website|google|komputer|robot|mesin|mobil|motor|truk|bus|pesawat|roket|pizza|burger|kopi|film|bioskop|baterai|listrik|laser|sepak ?bola|eropa|amerika|jakarta|paris|london)\b/gi };
+const tooModern = (text, callerText, lang) => {
   const his = ` ${plain(callerText)} `;
-  return (text.match(MODERN) ?? []).some((w) => !his.includes(` ${w.toLowerCase()} `));
+  return (text.match(MODERN[lang]) ?? []).some((w) => !his.includes(` ${w.toLowerCase()} `));
 };
-const NAMES_A_TRICK = /\btrick(?:s|ed|ing|ster)?\b/i;
-const DENIES_IT = /\b(?:no|not|never|without)\b[^.!?]*\btrick/i;
+const NAMES_A_TRICK = { en: /\btrick(?:s|ed|ing|ster)?\b/i, id: /\b(?:siasat\w*|tipu\w*|menipu\w*|ditipu|jebak\w*|menjebak\w*|akal-akalan\w*|akalku|rencanaku)\b/i };
+const DENIES_IT = { en: /\b(?:no|not|never|without)\b[^.!?]*\btrick/i, id: /\b(?:bukan|tidak|mana mungkin|tanpa)\b[^.!?]*\b(?:siasat|tipu|menipu|jebak|menjebak|akal)/i };
 // Live call, 23 Dec 2026, 03.46 WIB: "It's a stubborn tree root, not my leg, so hold it first." He wants the opposite.
 // Orders only: "Hold on!", "Please do not eat me" and "If you eat me, who will sing?" are fine.
-const AGAINST_HIMSELF = /(?:^|[,;:!.]\s*|\b(?:so|and|then|just|please|now|must|should|better)\s+)(?:hold (?:it|tight|me|my leg|first)|keep (?:biting|holding|it|chewing)|(?:do not|don't|never) let go|bite (?:me|harder|down|my leg)|eat me)\b/i;
-const ONLY_A_CRY = /^(?:(?:ha|ah|oh|eh|hey|hmm|wah|aduh|ampun|ouch|ow)\W*)+$/i;
+const EN_AGAINST_HIMSELF = /(?:^|[,;:!.]\s*|\b(?:so|and|then|just|please|now|must|should|better)\s+)(?:hold (?:it|tight|me|my leg|first)|keep (?:biting|holding|it|chewing)|(?:do not|don't|never) let go|bite (?:me|harder|down|my leg)|eat me)\b/i;
+const AGAINST_HIMSELF = {
+  en: EN_AGAINST_HIMSELF,
+  id: /(?:^|[,;:!.]\s*|\b(?:jadi|dan|lalu|terus|tolong|sekarang|harus|ayo|silakan)\s+)(?:tahan (?:kakiku|aku|terus)|pegang (?:kakiku|aku|terus|yang (?:kuat|erat))|gigit (?:aku|kakiku|terus|lebih|yang (?:kuat|keras))|terus(?:kan)? (?:gigit|menggigit)|jangan (?:lepas|dilepas|lepaskan)|(?:makan|telan) (?:saja )?aku)\b/i,
+};
+const ONLY_A_CRY = /^(?:(?:ha|ah|oh|eh|hey|hei|hmm|wah|aduh|ampun|lho|nah|yah|ssst|ouch|ow)\W*)+$/i;
+// "Terakhir kali kamu tertipu." is part of the game. A plain "dulu" or "lagi" is in every other Indonesian sentence.
+const LAST_TIME = { en: ABOUT_LAST_TIME.en, id: /\b(?:terakhir kali|kemarin|waktu itu|tempo hari)\b/i };
+// The models slip into English, and a voice that speaks Indonesian reads it out as nonsense.
+const ENGLISH = /\b(?:the|and|you|your|my|please|sorry|yes|with|are|is|was|not|what|this|that|hello|okay|just|leg|king|crocodile)\b/i;
 
 const REPLY_WORDS = 34;
 /** The shorter the story line, the longer the answer may be: the whole reply stays short enough to interrupt. */
@@ -143,10 +158,11 @@ export const reactionWords = (next) => Math.min(18, Math.max(10, REPLY_WORDS - c
  * @param {string} o.next authored story line that follows
  * @param {Set<string>} [o.said] plain texts of the reactions already spoken in this call
  * @param {object} [o.beat] with it, an answer may not touch the subject of a story that only starts in `next`
+ * @param {'en'|'id'} [o.lang] the language of the call; the beat knows it too
  * @returns {{ok:boolean, sentences:string[], dropped:{reason:string, text:string}[]}} ok=false: use an authored reaction
  */
-export function gateReaction(sentences, { callerText = '', next = '', said = new Set(), beat = null } = {}) {
-  const newSubject = beat && TELLS_A_TRICK.has(beat.kind) ? TOPIC.en[beat.trick?.id] : null;
+export function gateReaction(sentences, { callerText = '', next = '', said = new Set(), beat = null, lang = beat?.lang === 'id' ? 'id' : 'en' } = {}) {
+  const newSubject = beat && TELLS_A_TRICK.has(beat.kind) ? TOPIC[lang][beat.trick?.id] : null;
   const max = reactionWords(next);
   const dropped = [];
   const kept = [];
@@ -156,22 +172,23 @@ export function gateReaction(sentences, { callerText = '', next = '', said = new
     let reason = null;
     if (n === 0) continue;
     if (!/[.!?]["')]*$/.test(text.trim())) reason = 'cut_off';
-    else if (GIVES_AWAY.en.test(text) && !ABOUT_LAST_TIME.en.test(text)) reason = 'gives_away';
-    else if (NAMES_A_TRICK.test(text) && !DENIES_IT.test(text)) reason = 'gives_away';
-    else if (KANCIL_WINS.en.test(text) || CROC_WINS.en.test(text)) reason = 'wrong_winner';
-    else if (AGAINST_HIMSELF.test(text) && !/\?["')]*$/.test(text.trim()) && beat?.trick?.id !== 'falling-sky') reason = 'against_himself';
-    else if (NOT_FOR_CHILDREN.test(text)) reason = 'not_for_children';
-    else if (OUT_OF_CHARACTER.test(text) || tooModern(text, callerText)) reason = 'out_of_character';
+    else if (lang === 'id' && ENGLISH.test(text)) reason = 'not_indonesian';
+    else if (GIVES_AWAY[lang].test(text) && !LAST_TIME[lang].test(text)) reason = 'gives_away';
+    else if (NAMES_A_TRICK[lang].test(text) && !DENIES_IT[lang].test(text)) reason = 'gives_away';
+    else if (KANCIL_WINS[lang].test(text) || CROC_WINS[lang].test(text)) reason = 'wrong_winner';
+    else if (AGAINST_HIMSELF[lang].test(text) && !/\?["')]*$/.test(text.trim()) && beat?.trick?.id !== 'falling-sky') reason = 'against_himself';
+    else if (NOT_FOR_CHILDREN[lang].test(text)) reason = 'not_for_children';
+    else if (OUT_OF_CHARACTER[lang].test(text) || tooModern(text, callerText, lang)) reason = 'out_of_character';
     else if (plain(text) === plain(callerText) || onlyEchoes(text, callerText)) reason = 'echo';
     else if (said.has(plain(text))) reason = 'said_before';
-    else if (tellsNextLine(text, next) || newSubject?.test(text)) reason = 'tells_next_line';
+    else if (tellsNextLine(text, next, lang) || newSubject?.test(text)) reason = 'tells_next_line';
     else if (kept.length >= 2 || total + n > max) reason = 'too_long';
     if (reason) { dropped.push({ reason, text }); if (kept.length) break; continue; }
     kept.push(text);
     total += n;
   }
   // The pieces are checked one by one above; together they must not retell the next line either.
-  if (kept.length > 1 && tellsNextLine(kept.join(' '), next)) dropped.push({ reason: 'tells_next_line', text: kept.pop() });
+  if (kept.length > 1 && tellsNextLine(kept.join(' '), next, lang)) dropped.push({ reason: 'tells_next_line', text: kept.pop() });
   if (kept.length && ONLY_A_CRY.test(kept.join(' '))) dropped.push({ reason: 'says_nothing', text: kept.splice(0).join(' ') });
   return { ok: kept.length > 0, sentences: kept, dropped };
 }

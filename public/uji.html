@@ -228,6 +228,7 @@
       ended: 'The call has ended.',
       won: 'You won. He is out of stories.', lost: 'He got away!', lostWith: 'He got away with this one: ',
       timeup: 'Time is up, and you are still holding him.', hung: 'You hung up. He will remember that.',
+      broke: 'The line broke off. That was not you. Call him again.',
       trouble: 'Something went wrong: ',
       callFail: 'Call failed: ',
       cannot: 'Could not connect: ',
@@ -252,6 +253,7 @@
       ended: 'Panggilan selesai.',
       won: 'Kamu menang. Ceritanya habis.', lost: 'Dia lolos!', lostWith: 'Dia lolos berkat cerita ini: ',
       timeup: 'Waktu habis, dan dia masih kamu gigit.', hung: 'Kamu menutup telepon. Dia akan ingat itu.',
+      broke: 'Sambungannya putus. Itu bukan salahmu. Panggil dia lagi, ya.',
       trouble: 'Ada kendala: ',
       callFail: 'Panggilan gagal: ',
       cannot: 'Tidak bisa menyambung: ',
@@ -376,30 +378,36 @@
   // caller hung up, the server writes it down a moment after the line closes.
   async function showResult() {
     const before = score?.calls ?? 0;
+    // Kancil was on the line, his story had not ended and nobody pressed "Hang up": the connection broke. A call of
+    // 24 Dec 2026 ended like that after eleven seconds, and the page would have told the caller that he had hung up.
+    const broke = opened && !over && !pressed;
+    const done = () => call || !['ended', 'broke'].includes(statusKey); // he is calling again, or something went wrong
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     let data = await Promise.race([ahead, wait(700)]);
     for (const ms of ahead ? [0, 1500, 3000] : [700, 1500, 3000]) {
       if (data?.calls > before) break;
       await wait(ms);
-      if (call || statusKey !== 'ended') return; // he is calling again, or something went wrong
+      if (done()) return;
       data = await fetchScore();
+      if (broke && !done() && !(data?.calls > before)) setStatus('broke');
     }
-    if (call || statusKey !== 'ended' || !(data?.calls > before)) return;
+    if (done() || !(data?.calls > before)) return;
     showScore(data);
     const { ending, story } = score.last ?? {};
     if (ending === 'kancil_escaped') setStatus(story ? 'lostWith' : 'lost', story ?? '');
-    else if (ending) setStatus({ crocodile_wins: 'won', time_up: 'timeup' }[ending] ?? 'hung');
+    else if (ending) setStatus({ crocodile_wins: 'won', time_up: 'timeup' }[ending] ?? (broke ? 'broke' : 'hung'));
   }
 
   // Whose turn it is. Twilio knows it best, and the server passes that on one word at a time (src/turns.js): Kancil
   // talks, he is done, you are heard, your words are in, you cut him off. The microphone alone cannot tell: it also
   // hears the room and Kancil's own echo.
-  let feed = null, said = '', saidAt = 0, cutAt = 0, wordAt = 0, over = false, ahead = null;
+  let feed = null, said = '', saidAt = 0, cutAt = 0, wordAt = 0, over = false, ahead = null, opened = false, pressed = false;
   function listenIn() {
-    feed?.close(); feed = null; said = ''; saidAt = cutAt = wordAt = 0; over = false; ahead = null; voices.clear();
+    feed?.close(); feed = null; said = ''; saidAt = cutAt = wordAt = 0; over = opened = pressed = false; ahead = null; voices.clear();
     try {
       feed = new EventSource(base + '/turns?identity=' + encodeURIComponent(callerId));
       feed.onmessage = ({ data }) => {
+        opened = true; if (data === 'open') return;
         if (['cut', 'hear', 'think'].includes(data)) wordAt = Date.now(); // Twilio has heard him too
         if (data === 'cut') cutAt = Date.now(); else if (data === 'end') { over = true; ahead = fetchScore(); } else { said = data; saidAt = Date.now(); }
       };
@@ -593,7 +601,7 @@
     }
   });
 
-  btnPutus.addEventListener('click', () => { if (call) call.disconnect(); });
+  btnPutus.addEventListener('click', () => { pressed = true; if (call) call.disconnect(); });
 </script>
 </body>
 </html>

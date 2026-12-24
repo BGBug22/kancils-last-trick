@@ -16,7 +16,7 @@
 const ALIAS = {
   // Indonesian negators, everyday spellings and likely speech-to-text variants
   nggak: 'tidak', ngga: 'tidak', enggak: 'tidak', engga: 'tidak', gak: 'tidak', ga: 'tidak', gk: 'tidak', kagak: 'tidak',
-  ndak: 'tidak', nda: 'tidak', tak: 'tidak', tdk: 'tidak', ngak: 'tidak', gag: 'tidak',
+  ndak: 'tidak', nda: 'tidak', tak: 'tidak', tdk: 'tidak', ngak: 'tidak', gag: 'tidak', tida: 'tidak',
   // agreement spellings
   ok: 'oke', okay: 'oke', okey: 'oke', okai: 'oke', oki: 'oke', okeh: 'oke', iyah: 'iya', iye: 'iya', iyaa: 'iya', yoi: 'iya',
   yaudah: 'ya sudah', yauda: 'ya sudah', yowes: 'ya sudah', yowis: 'ya sudah', yasudah: 'ya sudah', yawes: 'ya sudah',
@@ -244,11 +244,18 @@ function clausesOf(text) {
 }
 
 /**
+ * Live call, 24 Dec 2026, 12.46 WIB: a short, sharp "Tidak!" (no) came back from speech-to-text as "Tiga." (three). Nobody
+ * answers a story with a bare number, unless the story is about counting.
+ */
+const COUNTING = new Set(['count-to-ten', 'royal-count']);
+const heardRight = (text, trick, lang) => (lang === 'id' && /^\W*tiga\W*$/i.test(text) && !COUNTING.has(trick?.id) ? 'tidak' : text);
+
+/**
  * Full analysis, exposed for tests and logs.
  * @returns {{intent:'fall'|'resist'|'neutral', events:Array<{k:'R'|'S'|'W', why:string}>, hedge:boolean}}
  */
 export function analyzeIntent(text, trick, lang = 'en') {
-  const clauses = clausesOf(text);
+  const clauses = clausesOf(heardRight(text, trick, lang));
   const phraseRe = (trick?.fallPhrases ?? []).length
     ? rx(trick.fallPhrases.map((p) => words(fold(p)).join(' ')).filter(Boolean).map((p) => `${p}(?:nya|mu|ku|lah)?`).join('|'))
     : null;

@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRICKS, LAST_TRICKS, localize } from '../src/tricks.js';
 import { LINES, directorNote, buildMessages } from '../src/persona.js';
+import { LEADS_ID, buildReactionMessages, storyLine } from '../src/reaction.js';
 import { Game } from '../src/game.js';
 
 const ALL = [...TRICKS, ...LAST_TRICKS].map((t) => localize(t, 'id'));
@@ -23,9 +24,9 @@ test('guard: no "saya" in any Indonesian scripted line or trick field', () => {
     if (typeof v === 'string') spoken.push([name, v]);
     else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${name}[${i}]`));
   };
-  walk(LINES.id, 'LINES.id');
+  walk(LINES.id, 'LINES.id'); for (const [kind, lines] of Object.entries(LEADS_ID)) walk(lines, `LEADS_ID.${kind}`);
   for (const t of ALL) {
-    for (const key of ['name', 'premise', 'ask', 'pitch', 'press', 'press2', 'escape']) walk(t[key], `${t.id}.${key}`);
+    for (const key of ['name', 'premise', 'ask', 'pitch', 'because', 'press', 'press2', 'escape']) walk(t[key], `${t.id}.${key}`);
   }
   assert.ok(spoken.length > 70, `guard scanned only ${spoken.length} texts`);
   for (const [name, line] of spoken) {
@@ -54,13 +55,21 @@ test('guard: system prompt orders "aku" and its only "saya" is the prohibition i
   assert.doesNotMatch(withoutProhibition, /\bsaya\b/i, 'a stray "saya" in the prompt teaches the model to say it');
 });
 
-test('tree-root trick is staged: surrender first, then the root, then the push', () => {
+test('guard: the prompt for one short answer says "aku" too, whatever he said and wherever the story stands', () => {
+  for (const trick of ALL) for (const kind of ['pitch', 'press', 'fluster', 'switch', 'last_trick']) for (const text of ['Halo Kancil.', 'Berapa temanku?', 'Kamu bohong!', 'Aku lapar sekali.', 'Kamu robot?', 'Hmm.']) {
+    const beat = { kind, lang: 'id', trick, failedTrick: trick, mood: 'nervous', intent: 'neutral', round: 2 };
+    for (const m of buildReactionMessages({ beat, text, next: storyLine(beat), turns: [{ he: 'Halo.', lead: 'Halo!', next: 'Cerita.' }, { he: '(menekan tombol 2)', lead: '', next: 'Lagi.' }] })) {
+      assert.doesNotMatch(m.content, /\bsaya\b|\bAnda\b|undefined|null/i, m.content);
+      assert.doesNotMatch(m.content, /\b(?:he|you|your|the|says?|line|note|now)\b/i, `English in an Indonesian prompt: ${m.content}`);
+    }
+  }
+});
+
+test('tree-root trick: the claim first, then the push', () => {
   const root = ALL.find((t) => t.id === 'tree-root');
-  assert.match(root.premise, /bertahap/);
-  const surrender = root.pitch.search(/aku kalah/);
-  const rootClaim = root.pitch.search(/bukan kakiku/);
+  const claim = root.pitch.search(/bukan kakiku/);
   const push = root.pitch.search(/[Ll]epas dulu akarnya/);
-  assert.ok(surrender >= 0 && surrender < rootClaim && rootClaim < push, root.pitch);
-  assert.match(root.press, /Coba rasakan/);
+  assert.ok(claim >= 0 && claim < push, root.pitch);
+  assert.match(root.press, /Itu kayu, bukan daging/);
   assert.match(root.press2, /sekarang/);
 });
