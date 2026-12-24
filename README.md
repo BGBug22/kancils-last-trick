@@ -207,7 +207,8 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 - Handled inbound: `setup`, `prompt` (only acted on when `last` is true), `interrupt`
   (`utteranceUntilInterrupt`, `durationUntilInterruptMs`), `dtmf`, `error`, and of `info` the speaker events and
   `configUpdated` (which speech providers the call uses). Any other `info` is accepted and ignored.
-- Sent outbound: `text` (`token`, `last`, optional `lang`) and `end` (`handoffData` as a JSON string). Nothing else.
+- Sent outbound: `text` (`token`, `last`, optional `lang`, and `interruptible: false` on the line that ends a story) and `end`
+  (`handoffData` as a JSON string). Nothing else.
 - Each reply is buffered and sent as one `text` message with `last: true` (see Architecture).
 - `test/protocol.test.js` checks the parser against the sample payloads in the docs and checks that
   outbound messages carry no undocumented fields.
@@ -217,7 +218,7 @@ Taken from <https://www.twilio.com/docs/voice/conversationrelay/websocket-messag
 Latency numbers are from this development machine on 2026-12-12, text only, Groq free tier.
 Test and intent numbers below were re-run 2026-12-22.
 
-- `npm test`: 284 tests, 284 pass, 0 fail (2026-12-24, from a clean clone; mock LLM, no network,
+- `npm test`: 287 tests, 287 pass, 0 fail (2026-12-24, from a clean clone; mock LLM, no network,
   no Groq key needed). `corpus/` and the transcripts named below are tracked in the repo.
 - Caller-intent classifier (`node scripts/intent-accuracy.js`, re-run 2026-12-22 after the
   choice-B fix). "Before" is the first keyword classifier,
@@ -259,28 +260,34 @@ Test and intent numbers below were re-run 2026-12-22.
 - **No PSTN phone number.** Judges call from the browser page (Twilio Voice JavaScript SDK
   over WebRTC into Conversation Relay); PSTN behaviour (ringing, withheld caller ID,
   carrier audio) is untested and not part of the entry.
-- **The English reply style has been heard in seventeen longer live calls** (23 and 24 Dec 2026, one player; he won nine, lost five
+- **The English reply style has been heard in eighteen longer live calls** (23 and 24 Dec 2026, one player; he won nine, lost six
   and hung up three times). That is enough to find gross faults, and it did (see the barge-in note above), but not to know
   how strangers play.
-- **Most of what he says is written in advance.** In all English calls of those two days he answered 94 times. The
+- **Most of what he says is written in advance.** In all English calls of those two days he answered 97 times. The
   model was asked 14 times: eight of its lines were spoken and the gate turned six down, one because Kancil would have told the
-  crocodile to "hold tight". The other 80 times the player had said something short that has a written answer. Ask real
-  questions and you hear more of the model: in the last call three questions got three lines of its own, each
+  crocodile to "hold tight". The other 83 times the player had said something short that has a written answer. Ask real
+  questions and you hear more of the model: in one call three questions got three lines of its own, each
   written in about 0.3 seconds.
-- **One of our calls died by itself.** Of the 27 calls in our notes (23 and 24 Dec 2026) one, an Indonesian one, was closed
+- **One of our calls died by itself.** Of the 28 calls in our notes (23 and 24 Dec 2026) one, an Indonesian one, was closed
   by Twilio after eleven seconds: "Deepgram connection attempt timed out after 2s". The page would have told the player
   that he had hung up. Now every call has a backup: Google's recogniser for English, Twilio's own choice for Indonesian.
-  The next three live calls, two in English and one in Indonesian, ran with it and did not need it. We cannot break
+  The next four live calls, two in English and two in Indonesian, ran with it and did not need it. We cannot break
   Deepgram on purpose, so we have not seen the switch itself; the tests play it with the messages that Twilio documents.
 - **Indonesian calls answer more slowly.** Twilio needs longer to find out that the player has finished: Flux, which does
-  that for English, does not know the language. One player, two long live calls on 24 Dec 2026, he won both. In the first
-  (12.45 WIB) Kancil answered after 1.4 to 3.1 seconds, 2.0 on average over six ordinary answers. In the second (14.05 WIB)
-  it was 2.3 to 3.9 and 2.9 on average over seven, and that was our own doing. We had set Twilio's `speechTimeout` to one
-  second, believing it to be the longest silence that Twilio waits for. Without Flux it is a silence added after the last
-  word. It is gone again, and we have not measured a call since. The wording did get better: in the first call and the one
-  that died the model wrote whole replies, and six of nine had a broken sentence. Now the story is authored, as in English,
-  and the model only answers questions. Speech-to-text took a sharp "Tidak!" (no) for "Tiga." (three) in both long calls,
-  so a bare "Tiga." counts as a no.
+  that for English, does not know the language. One player, three long live calls on 24 Dec 2026, he won them all. Seconds
+  between his last word and Kancil's first, answers to a barge-in left out:
+
+  | Call | What was different | shortest | average | longest | answers |
+  |---|---|---|---|---|---|
+  | 12.45 WIB, 4G | the model wrote every reply | 1.4 | 2.0 | 3.1 | 6 |
+  | 14.05 WIB, 4G | authored story, `speechTimeout` of one second | 2.3 | 2.9 | 3.9 | 7 |
+  | 15.09 WIB, Wi-Fi | authored story, no `speechTimeout` (in use) | 1.4 | 1.7 | 2.2 | 4 |
+
+  The second row was our own doing. We took `speechTimeout` for the longest silence that Twilio waits for, but without Flux
+  it is a silence added after the last word. The wording got better on the way: when the model wrote whole replies, six of
+  nine had a broken sentence. Now the story is authored, as in English, and the model only answers questions. In the last
+  two calls it was asked twice, and one of its answers was spoken. Speech-to-text took a sharp "Tidak!" (no) for "Tiga."
+  (three) in the first two calls, so a bare "Tiga." counts as a no.
 - **His voice drops out on a weak connection.** In a call over weak Wi-Fi with another app busy on the same line
   (23 Dec 2026, 19.15 WIB) it was gone twice for about half a second, reached the phone up to 0.9 seconds later than at
   best, and his answers took 1.9 seconds on average instead of 1.3. The player could not tell whether the phone or the
@@ -305,7 +312,8 @@ Test and intent numbers below were re-run 2026-12-22.
   1.5 after a barge-in; a third gave 1.1 to 1.4 for five ordinary answers and 1.5 to 1.6 after the two times he was
   talked over. That makes 1.34 seconds on average over 19 answers. Three later calls over good Wi-Fi gave 0.5 to 1.0 for
   five, 0.3 to 1.1 for four and 0.9 to 1.2 for four ordinary answers. In the two calls of the demo video it was 0.5 to 1.4
-  seconds and 1.0 on average over eight answers, all of them written in advance. Three free questions in another call,
+  seconds and 1.0 on average over eight answers, all of them written in advance, and in a short call over 4G (24 Dec, 14.04
+  WIB) 0.6, 0.8 and 1.5. Three free questions in another call,
   answered by the model, took 2.0, 1.6 and 1.6 seconds.
 - **Twilio needs a word before it stops him.** He stopped talking 0.8 to 2 seconds after the caller started to cut in,
   but three times only after about 3: a short "No" over his voice had not been enough. The call page can hear the
@@ -320,6 +328,9 @@ Test and intent numbers below were re-run 2026-12-22.
   live call (24 Dec, 01.13 WIB) it noticed both interruptions within half a second and nothing else, and in the demo video
   it shows the one interruption after 0.6 seconds. If Twilio finds no word in what the page took for a voice, it takes something louder
   to hush him from then on. Safari on iPhones does not let a page change the volume, so there he stays loud.
+  Once Twilio stopped him for nothing: he was giving up (24 Dec, 15.11 WIB), it heard "Nah," in some sound, and the last
+  30% of his last line was gone. The line that ends a story can no longer be interrupted. That is tested here, not yet in
+  a live call.
 - **The rest of a sentence after a barge-in comes late.** In four calls out of four Kancil had begun to answer the "No."
   when "I will eat you!" arrived. Mostly it was too early to be heard; once 0.2 seconds of his voice slipped out. The call page now reports that
   the caller is still talking. In the next live call he answered once, after the whole sentence, and nothing slipped out.
@@ -336,7 +347,8 @@ Test and intent numbers below were re-run 2026-12-22.
   after 0.6 seconds. When it happened again in a later live call, "Pardon?" came 1.4 seconds after his last word. Other
   words arrive changed: "I will eat you!" over his voice was understood as "I do ... you." and as "I will help you."
   In an Indonesian call "Kamu bohong!" (you are lying) over his voice did not arrive at all. The page heard it and turned
-  him down for three seconds, Twilio reported nothing, and he went on with his story.
+  him down for three seconds, Twilio reported nothing, and he went on with his story. In the next call both interruptions
+  arrived, and he answered 2.7 and 2.0 seconds after the last word.
   In one call a word in the caller's own turn, loud and clear in the recording, got no reaction at all: Twilio did not
   even report that he had spoken, and he said it again after five seconds. The call page hears him, so it now tells the
   server that he speaks in his own turn too, and Kancil asks after 1.8 seconds without a sign from Twilio. It happened
@@ -345,7 +357,7 @@ Test and intent numbers below were re-run 2026-12-22.
   wording (see the jokes above). A refusal always wins over a stray
   "okay", and a question alone never ends the game, by design.
 - **Memory is one JSON file** written synchronously. Fine for a demo, not for many simultaneous calls.
-  The live host keeps it on a persistent volume, so it should survive sleep and redeploys.
+  The live host keeps it on a persistent volume: on 24 Dec 2026 Kancil still knew a caller after a redeploy.
 - **Groq free-tier limits are real.** A hundred requests a day and ten a minute per model, three models.
   The seven-turn test call `sim/scripts/live-en.json` used to cost seven requests and now costs two. When the
   quota is gone, authored answers take over and the call goes on.

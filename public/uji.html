@@ -408,6 +408,7 @@
       feed = new EventSource(base + '/turns?identity=' + encodeURIComponent(callerId));
       feed.onmessage = ({ data }) => {
         opened = true; if (data === 'open') return;
+        if (over) return; // the story has ended: nobody cuts off his last line
         if (['cut', 'hear', 'think'].includes(data)) wordAt = Date.now(); // Twilio has heard him too
         if (data === 'cut') cutAt = Date.now(); else if (data === 'end') { over = true; ahead = fetchScore(); } else { said = data; saidAt = Date.now(); }
       };
@@ -479,9 +480,9 @@
       // The caller talks over him. Twilio stops Kancil once it has understood a word: 1 to 3 seconds later in live calls
       // (23 Dec 2026). This page hears it at once, so he lowers his voice at once. If it lasts as long as a short "No!", he
       // all but stops, long enough for the breath before "I will eat you!" and for Twilio.
-      const hush = () => t - overAt < (overMs < 250 ? 1200 : 2500);
+      const hush = () => !over && t - overAt < (overMs < 250 ? 1200 : 2500); // his last line is for everyone
       if (said === 'talk' && saidAt > overAt) overAt = 0;      // he has begun to say something else
-      if (said && above > 2 && t - kancilAt < 250 && (hush() || t > settled)) {
+      if (said && !over && above > 2 && t - kancilAt < 250 && (hush() || t > settled)) {
         if (!hush()) { overFrom = t; overMs = top = 0; }
         overAt = t; overMs += 50; top = Math.max(top, level);
       }

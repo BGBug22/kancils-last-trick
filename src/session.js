@@ -57,6 +57,12 @@ const DEFAULTS = {
   game: {},
 };
 
+/**
+ * The line that ends the story is heard to its end. Live call, 24 Dec 2026, 15.11 WIB: Kancil had given up, Twilio took some
+ * sound for "Nah," and stopped him at 70% of his last line. Four seconds of silence, then the call was over.
+ */
+const lastWord = (beat) => (beat.ended ? { interruptible: false } : {});
+
 export class CallSession {
   /**
    * @param {object} o
@@ -445,7 +451,7 @@ export class CallSession {
     let firstTokenMs = null;
 
     const emit = (sentence, last) => {
-      const opts = {};
+      const opts = lastWord(beat);
       if (first && this.cfg.emitLang) opts.lang = this.cfg.bcp47[beat.lang] ?? this.cfg.bcp47.en;
       const wire = sentence;
       first = false;
@@ -592,7 +598,7 @@ export class CallSession {
     if (lead) this.saidLeads.add(leadKey(lead));
     lead = trimCry(lead, next);
     const text = [lead, sanitizeForSpeech(next, beat.lang)].filter(Boolean).join(' ');
-    this.send(textMessage(text, true, this.cfg.emitLang ? { lang: this.cfg.bcp47[beat.lang] } : {}));
+    this.send(textMessage(text, true, { ...lastWord(beat), ...(this.cfg.emitLang && { lang: this.cfg.bcp47[beat.lang] }) }));
     this._sent(beat, lead, text);
 
     this.turns.push({ he: callerText, lead, next });
